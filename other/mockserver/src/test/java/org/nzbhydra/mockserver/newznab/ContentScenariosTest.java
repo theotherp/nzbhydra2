@@ -76,8 +76,21 @@ class ContentScenariosTest {
         assertThat(answer.items()).hasSize(IndexerPersona.API_MAX);
         assertThat(answer.total()).isEqualTo(IndexerPersona.API_MAX);
         assertThat(answer.items().get(0).getCategory()).isEqualTo("Movies");
-        assertThat(names(answer.items().get(0))).containsExactly("coverurl", "category");
+        assertThat(names(answer.items().get(0))).startsWith("coverurl", "category");
+        assertThat(names(answer.items().get(0)).subList(2, names(answer.items().get(0)).size())).allMatch(x -> x.equals("language") || x.equals("subs"));
         assertThat(attributes(answer.items().get(0), "category")).containsExactly("2050");
+    }
+
+    @Test
+    void shouldReturnMovieResultsWithMixedLanguages() throws Exception {
+        List<NewznabXmlItem> items = answer("1", "some movies").items();
+
+        assertThat(items).anyMatch(x -> attributes(x, "language").isEmpty() && attributes(x, "subs").isEmpty());
+        assertThat(items).anyMatch(x -> !attributes(x, "language").isEmpty() && attributes(x, "subs").isEmpty());
+        assertThat(items).anyMatch(x -> attributes(x, "language").isEmpty() && !attributes(x, "subs").isEmpty());
+        assertThat(items).anyMatch(x -> !attributes(x, "language").isEmpty() && !attributes(x, "subs").isEmpty());
+        assertThat(items.stream().flatMap(x -> attributes(x, "language").stream()).distinct())
+            .contains("en", "English", "de", "German", "Korean", "Japanese");
     }
 
     @Test

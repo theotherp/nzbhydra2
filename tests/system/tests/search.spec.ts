@@ -836,7 +836,9 @@ test.describe("Search", () => {
             const modal = page.getByTestId("search-status-modal");
             await expect(modal).toBeVisible();
             await expect(modal).toContainText("DemoIndexer1 returned results");
-            await expect(modal).toContainText("Indexer queries finished: 1 / 3");
+            await expect(modal).toContainText(
+                "Indexer queries finished: 1 / 3",
+            );
 
             // FM-083: the Cancel button sits alongside "Show early results"
             // -- the two-button layout the Visual Gate screenshot strip
@@ -1119,7 +1121,9 @@ test.describe("Search", () => {
         // Refilling remounts the workspace; the disclosure holding the
         // refilled ranges reopens from its remembered state (FM-087).
         await openAdvanced(page);
-        await expect(page.getByLabel("Min age", {exact: true})).toHaveValue("2");
+        await expect(page.getByLabel("Min age", {exact: true})).toHaveValue(
+            "2",
+        );
         await expect(page.getByLabel("Max size")).toHaveValue("50");
         await page.getByTestId("recent-searches-trigger").click();
         const repeatedSearch = page.waitForResponse((response) =>

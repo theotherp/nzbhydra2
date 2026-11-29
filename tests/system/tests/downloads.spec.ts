@@ -151,7 +151,9 @@ test.describe("Downloads", () => {
         // state here -- not just the response body and the SABnzbd recording
         // below -- is what makes that class of failure visible: both are
         // server-side facts that stayed green throughout.
-        await expect(resultRow.getByRole("img", {name: "Downloaded"})).toBeVisible();
+        await expect(
+            resultRow.getByRole("img", {name: "Downloaded"}),
+        ).toBeVisible();
         await expect(
             resultRow.getByRole("checkbox", {
                 name: `Select ${testEnvironment.downloaderIntegrationNzbTitle}`,
@@ -163,7 +165,9 @@ test.describe("Downloads", () => {
         // where the same row sits checked and chip-less after an identical,
         // server-side-successful send.
         await prepareVisualEvidence(page, "desktop", async () => {
-            await expect(resultRow.getByRole("img", {name: "Downloaded"})).toBeVisible();
+            await expect(
+                resultRow.getByRole("img", {name: "Downloaded"}),
+            ).toBeVisible();
         });
         await page.screenshot({
             path: visualEvidencePath(
@@ -180,7 +184,9 @@ test.describe("Downloads", () => {
             .getByRole("checkbox", {name: "Group torrent and Usenet results"})
             .check();
         await page.keyboard.press("Escape");
-        await expect(resultRow.getByRole("img", {name: "Downloaded"})).toBeVisible();
+        await expect(
+            resultRow.getByRole("img", {name: "Downloaded"}),
+        ).toBeVisible();
 
         const recording = await hydra.getSabnzbdRecording();
         expect(recording.method).toBe("POST");
@@ -318,7 +324,9 @@ test.describe("Downloads", () => {
         await expect(downloadedMark).toBeVisible();
         // Visual Gate (FM-186): the row after a successful send from it.
         await prepareVisualEvidence(page, "desktop", async () => {
-            await expect(resultRow.getByRole("img", {name: "Downloaded"})).toBeVisible();
+            await expect(
+                resultRow.getByRole("img", {name: "Downloaded"}),
+            ).toBeVisible();
         });
         await page.screenshot({
             path: visualEvidencePath(
@@ -609,7 +617,9 @@ test.describe("Downloads", () => {
             );
             return page
                 .getByTestId("search-result-row")
-                .filter({hasText: testEnvironment.downloaderIntegrationNzbTitle})
+                .filter({
+                    hasText: testEnvironment.downloaderIntegrationNzbTitle,
+                })
                 .getByRole("button", {name: "Send to Deterministic SABnzbd"});
         };
         const glyphOf = (icon: Locator) =>
@@ -764,11 +774,15 @@ test.describe("Downloads", () => {
         expect(saveBody.addedIds).toHaveLength(1);
         expect(saveBody.missedIds).toEqual([]);
         expect(saveBody.invalidIds).toEqual([]);
-        await expect(resultRow.getByRole("img", {name: "Downloaded"})).toBeVisible();
+        await expect(
+            resultRow.getByRole("img", {name: "Downloaded"}),
+        ).toBeVisible();
         await expect(page.getByText("Saved or sent torrent.")).toBeVisible();
         // Visual Gate (FM-187): the torrent row after a successful save.
         await prepareVisualEvidence(page, "desktop", async () => {
-            await expect(resultRow.getByRole("img", {name: "Downloaded"})).toBeVisible();
+            await expect(
+                resultRow.getByRole("img", {name: "Downloaded"}),
+            ).toBeVisible();
         });
         await page.screenshot({
             path: visualEvidencePath(
@@ -845,7 +859,9 @@ test.describe("Downloads", () => {
         expect(saveBody.addedIds).toHaveLength(1);
         expect(saveBody.missedIds).toEqual([]);
         expect(saveBody.invalidIds).toEqual([]);
-        await expect(resultRow.getByRole("img", {name: "Downloaded"})).toBeVisible();
+        await expect(
+            resultRow.getByRole("img", {name: "Downloaded"}),
+        ).toBeVisible();
         await expect(page.getByText("Saved NZB to black hole.")).toBeVisible();
 
         const written = await readdir(
@@ -1045,7 +1061,7 @@ test.describe("Downloads", () => {
         ).toBe(true);
 
         const thead = page.locator(
-            "[data-testid=\"download-history-table\"] thead",
+            '[data-testid="download-history-table"] thead',
         );
         expect(await thead.isVisible()).toBe(false);
         await expect(

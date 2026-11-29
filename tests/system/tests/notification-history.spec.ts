@@ -193,7 +193,9 @@ test.describe("Notification history", () => {
         ).toBeDisabled();
 
         const lastRead = waitForNotificationHistory(page);
-        await page.getByRole("button", {name: "Last page", exact: true}).click();
+        await page
+            .getByRole("button", {name: "Last page", exact: true})
+            .click();
         const lastResponse = await lastRead;
         expect(lastResponse.status()).toBe(200);
         expect(lastResponse.request().postDataJSON()).toMatchObject({
@@ -308,7 +310,7 @@ test.describe("Notification history", () => {
         ).toBe(true);
 
         const thead = page.locator(
-            "[data-testid=\"notification-history-table\"] thead",
+            '[data-testid="notification-history-table"] thead',
         );
         expect(await thead.isVisible()).toBe(false);
         await expect(

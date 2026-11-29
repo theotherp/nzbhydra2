@@ -1,6 +1,6 @@
 import type {Page} from "@playwright/test";
 
-import {dismissWelcomeDialog, expect, storedUserPreferences, test} from "./fixtures";
+import {dismissWelcomeDialog, expect, storedUserPreferences, test,} from "./fixtures";
 import {prepareVisualEvidence, visualEvidencePath} from "./visualEvidence";
 
 const UNCHANGED_MARKER = "***UNCHANGED***";

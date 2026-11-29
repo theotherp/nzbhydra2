@@ -102,10 +102,7 @@ test.describe("Config searching tab round trip", () => {
         expect(searching(after).timeout).toBe(45);
     });
 
-    test("should keep hidden fields across a save", async ({
-        page,
-        hydra,
-    }) => {
+    test("should keep hidden fields across a save", async ({page, hydra}) => {
         const before = (await hydra.getConfig()) as Json;
         const forbiddenWords = ["systemtest-forbidden"];
         await hydra.saveConfig({

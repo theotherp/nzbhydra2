@@ -325,7 +325,10 @@ export async function storedUserPreferences(
     page: Page,
 ): Promise<Record<string, unknown>> {
     const response = await page.request.get("/internalapi/userpreferences");
-    await expectSuccessfulResponse(response, "GET /internalapi/userpreferences");
+    await expectSuccessfulResponse(
+        response,
+        "GET /internalapi/userpreferences",
+    );
     return (await response.json()) as Record<string, unknown>;
 }
 

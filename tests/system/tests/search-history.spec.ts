@@ -490,7 +490,7 @@ test.describe("Search history", () => {
         expect(await pageFitsHorizontally(page)).toBe(true);
 
         const thead = page.locator(
-            "[data-testid=\"search-history-table\"] thead",
+            '[data-testid="search-history-table"] thead',
         );
         expect(await thead.isVisible()).toBe(false);
         await expect(
