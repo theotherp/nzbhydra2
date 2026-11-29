@@ -948,9 +948,9 @@ test.describe("Search results", () => {
                 page.getByTestId(`results-load-amount-${amount}`),
             ).toHaveText(`Load ${amount} more`);
         }
-        await expect(
-            page.getByTestId("results-load-amount-50000"),
-        ).toHaveCount(0);
+        await expect(page.getByTestId("results-load-amount-50000")).toHaveCount(
+            0,
+        );
 
         const requestPromise = page.waitForRequest(
             (req) =>
@@ -968,9 +968,7 @@ test.describe("Search results", () => {
         // shortfall toast is the deterministic signal (rendering 5000 fresh
         // rows to count them is not).
         await expect(
-            page.getByText(
-                "Loaded 300 of 5000 requested results.",
-            ),
+            page.getByText("Loaded 300 of 5000 requested results."),
         ).toBeVisible();
         await expect(page.getByTestId("search-results-summary")).toContainText(
             "400 of 400 loaded",
@@ -2479,6 +2477,7 @@ test.describe("Search results", () => {
             ["Compact rows", false],
             ["Highlight recent", false],
             ["Show duplicate expand controls", false],
+            ["Show languages", false],
             // FM-197: this instance's baseline config
             // (`tests/system/data/nzbhydra.yml:320`) sets
             // `nzbAccessType: "PROXY"`, so the capability holds and the
@@ -3205,8 +3204,8 @@ test.describe("Search results", () => {
      * headroom at every evidence viewport.
      */
     test("should page the results by the viewport left below the sticky chrome, without skipping rows", async ({
-                                                                                                                   page,
-                                                                                                               }) => {
+        page,
+    }) => {
         const now = Math.floor(Date.now() / 1_000);
         await page.route("**/internalapi/search", (route) =>
             route.fulfill({
@@ -3254,10 +3253,10 @@ test.describe("Search results", () => {
         const stickyBottom = () =>
             page.evaluate(() => {
                 const toolbar = document.querySelector(
-                    "[data-testid=\"results-toolbar\"]",
+                    '[data-testid="results-toolbar"]',
                 );
                 const table = document.querySelector<HTMLTableElement>(
-                    "[data-testid=\"search-results-table\"]",
+                    '[data-testid="search-results-table"]',
                 );
                 return Math.max(
                     toolbar?.getBoundingClientRect().bottom ?? 0,
@@ -3272,7 +3271,7 @@ test.describe("Search results", () => {
                 ({sticky, viewportBottom}) =>
                     Array.from(
                         document.querySelectorAll<HTMLElement>(
-                            "[data-testid=\"search-result-row\"]",
+                            '[data-testid="search-result-row"]',
                         ),
                     )
                         .filter((row) => {
@@ -3300,7 +3299,7 @@ test.describe("Search results", () => {
         // document proves nothing.
         await page.evaluate(() => {
             const body = document.querySelector(
-                "[data-testid=\"search-results-table\"] tbody",
+                '[data-testid="search-results-table"] tbody',
             );
             if (body) {
                 window.scrollTo(
@@ -5262,6 +5261,8 @@ test.describe("Search results", () => {
             "Show duplicate expand controls",
             "Show covers",
             "Hide downloaded results (0)",
+            "Mark groups with downloaded results",
+            "Show languages",
             "Show button to download results as ZIP",
             "Show indexer summary",
             "Category",
@@ -5611,6 +5612,8 @@ test.describe("Search results", () => {
             "Show duplicate expand controls",
             "Show covers",
             "Hide downloaded results (0)",
+            "Mark groups with downloaded results",
+            "Show languages",
             "Show button to download results as ZIP",
             "Show indexer summary",
             "Category",
@@ -5839,7 +5842,9 @@ test.describe("Search results", () => {
             await page.getByTestId("search-query").fill("indexer summary");
             await page.getByTestId("search-submit").click();
             await expect(page.getByTestId("search-status-modal")).toBeHidden();
-            await expect(page.getByTestId("search-results-table")).toBeVisible();
+            await expect(
+                page.getByTestId("search-results-table"),
+            ).toBeVisible();
         };
         const summary = page.getByTestId("indexer-summary");
         const toggle = page.getByTestId("indexer-summary-toggle");
@@ -5872,7 +5877,9 @@ test.describe("Search results", () => {
         // indexer that was not picked.
         await toggle.click();
         await expect(toggle).toHaveAttribute("aria-expanded", "true");
-        await expect(details.getByTestId(/^indexer-summary-row-/)).toHaveCount(4);
+        await expect(details.getByTestId(/^indexer-summary-row-/)).toHaveCount(
+            4,
+        );
         const order = await details
             .getByTestId(/^indexer-summary-row-/)
             .evaluateAll((rows) =>
@@ -5884,15 +5891,15 @@ test.describe("Search results", () => {
             "indexer-summary-row-Bravo",
             "indexer-summary-row-Delta",
         ]);
-        await expect(page.getByTestId("indexer-summary-row-Bravo")).toContainText(
-            "1 of >100",
-        );
+        await expect(
+            page.getByTestId("indexer-summary-row-Bravo"),
+        ).toContainText("1 of >100");
         await expect(
             page.getByTestId("indexer-summary-row-Charlie"),
         ).toContainText("Connection timed out after 10 seconds");
-        await expect(page.getByTestId("indexer-summary-row-Delta")).toContainText(
-            "Not searched: Not enabled for this category",
-        );
+        await expect(
+            page.getByTestId("indexer-summary-row-Delta"),
+        ).toContainText("Not searched: Not enabled for this category");
         // The test instance runs without authentication, so the failed and
         // the not-picked indexer link to the indexer statuses page.
         await expect(
@@ -6021,7 +6028,9 @@ test.describe("Search results", () => {
                 .locator(".MuiTypography-root")
                 .evaluate((element) => ({
                     height: element.getBoundingClientRect().height,
-                    lineHeight: parseFloat(getComputedStyle(element).lineHeight),
+                    lineHeight: parseFloat(
+                        getComputedStyle(element).lineHeight,
+                    ),
                 }));
             expect(lineMetrics.height).toBeLessThanOrEqual(
                 lineMetrics.lineHeight + 1,
@@ -6089,7 +6098,13 @@ test.describe("Search results", () => {
             route.fulfill({
                 json: {
                     searchResults: [
-                        ["movie", "Column Toggle Example Movie", "Movies", 12, 1],
+                        [
+                            "movie",
+                            "Column Toggle Example Movie",
+                            "Movies",
+                            12,
+                            1,
+                        ],
                         ["tv", "Column Toggle Example Show", "TV", 3, 2],
                         ["audio", "Column Toggle Example Album", "Audio", 0, 3],
                     ].map(([id, title, category, grabs, days]) => ({
@@ -6135,14 +6150,16 @@ test.describe("Search results", () => {
             await expect(table).toBeVisible();
         };
         const headerWidths = () =>
-            table.locator("thead th").evaluateAll((cells) =>
-                Object.fromEntries(
-                    cells.map((cell) => [
-                        cell.getAttribute("data-label") ?? "",
-                        Math.round(cell.getBoundingClientRect().width),
-                    ]),
-                ),
-            );
+            table
+                .locator("thead th")
+                .evaluateAll((cells) =>
+                    Object.fromEntries(
+                        cells.map((cell) => [
+                            cell.getAttribute("data-label") ?? "",
+                            Math.round(cell.getBoundingClientRect().width),
+                        ]),
+                    ),
+                );
         const noHorizontalScroll = () =>
             page.evaluate(
                 () =>
@@ -6163,9 +6180,9 @@ test.describe("Search results", () => {
             await expect(
                 table.locator('td[data-label="Category"]'),
             ).toHaveCount(3);
-            await expect(
-                table.locator('td[data-label="Details"]'),
-            ).toHaveCount(3);
+            await expect(table.locator('td[data-label="Details"]')).toHaveCount(
+                3,
+            );
             // The same results with every column shown, for comparing the
             // tracks against `columns-hidden-*` below.
             await page.screenshot({
@@ -6179,7 +6196,9 @@ test.describe("Search results", () => {
             // before "Show refine sidebar", both shown by default.
             await openDisplayOptions(page);
             const popover = page.getByTestId("display-options");
-            await expect(popover.getByText("Columns", {exact: true})).toBeVisible();
+            await expect(
+                popover.getByText("Columns", {exact: true}),
+            ).toBeVisible();
             const labels = await popover
                 .getByRole("checkbox")
                 .evaluateAll((entries) =>
@@ -6263,7 +6282,13 @@ test.describe("Search results", () => {
                 // Every remaining column keeps its own width; Title takes the
                 // 98px + 90px the two hidden tracks held.
                 const after = await headerWidths();
-                for (const label of ["Select", "Indexer", "Size", "Age", "Actions"]) {
+                for (const label of [
+                    "Select",
+                    "Indexer",
+                    "Size",
+                    "Age",
+                    "Actions",
+                ]) {
                     expect(after[label], label).toBe(before[label]);
                 }
                 expect(after.Title - before.Title).toBeGreaterThanOrEqual(
@@ -6353,9 +6378,7 @@ test.describe("Search results", () => {
                             ? {}
                             : {
                                   qualityRating: rating,
-                                  qualityWarnings: [
-                                      "[QUALITY] 1080p WEB-DL",
-                                  ],
+                                  qualityWarnings: ["[QUALITY] 1080p WEB-DL"],
                               }),
                     })),
                     indexerSearchMetaDatas: [
@@ -6407,7 +6430,9 @@ test.describe("Search results", () => {
                 await prepareVisualEvidence(page, viewport, async () => {
                     await clearUserPreferences(page);
                     await page.goto("/");
-                    await page.getByTestId("search-query").fill("quality column");
+                    await page
+                        .getByTestId("search-query")
+                        .fill("quality column");
                     await page.getByTestId("search-submit").click();
                     await expect(
                         page.getByTestId("search-status-modal"),
@@ -6439,9 +6464,9 @@ test.describe("Search results", () => {
                         '[data-testid="search-result-title"] [data-testid="search-result-quality-badge"]',
                     ),
                 ).toHaveCount(0);
-                await expect(table.locator('td[data-label="Quality"]')).toHaveCount(
-                    5,
-                );
+                await expect(
+                    table.locator('td[data-label="Quality"]'),
+                ).toHaveCount(5);
                 expect(await noHorizontalScroll()).toBe(true);
                 await page.screenshot({
                     path: visualEvidencePath(
@@ -6461,20 +6486,24 @@ test.describe("Search results", () => {
                                 getComputedStyle(cell, "::before").content,
                         ),
                     ).toBe('"Quality"');
-                    await expect(firstCell.getByTestId("search-result-quality-badge")).toBeVisible();
+                    await expect(
+                        firstCell.getByTestId("search-result-quality-badge"),
+                    ).toBeVisible();
 
                     // The phone sort menu offers the column first.
                     await page.getByTestId("results-sort-toggle").click();
                     const menu = page.getByTestId("results-sort-menu");
-                    await expect(menu.getByRole("menuitemradio").first()).toHaveText(
-                        "Quality rating",
-                    );
+                    await expect(
+                        menu.getByRole("menuitemradio").first(),
+                    ).toHaveText("Quality rating");
                     await captureVisualRegion(
                         menu,
                         "F-SEARCH-SORT-FILTER",
                         "quality-sort-menu-mobile",
                     );
-                    await page.getByTestId("results-sort-column-quality").click();
+                    await page
+                        .getByTestId("results-sort-column-quality")
+                        .click();
                     await expect(menu).toHaveCount(0);
                 } else {
                     // The header: an icon in the sort button, named and
@@ -6502,21 +6531,18 @@ test.describe("Search results", () => {
 
                 // Best first, unrated last; then ascending, unrated still
                 // last.
-                await expect.poll(rowIds).toEqual([
-                    "top",
-                    "mid",
-                    "low",
-                    "unrated-a",
-                    "unrated-b",
-                ]);
+                await expect
+                    .poll(rowIds)
+                    .toEqual(["top", "mid", "low", "unrated-a", "unrated-b"]);
                 if (mobile) {
                     await page.getByTestId("results-sort-toggle").click();
-                    await page.getByTestId("results-sort-direction-asc").click();
+                    await page
+                        .getByTestId("results-sort-direction-asc")
+                        .click();
                 } else {
-                    await expect(page.getByTestId("sort-quality")).toHaveAttribute(
-                        "data-sort-direction",
-                        "desc",
-                    );
+                    await expect(
+                        page.getByTestId("sort-quality"),
+                    ).toHaveAttribute("data-sort-direction", "desc");
                     await expect(
                         page.getByTestId("sort-quality"),
                     ).toHaveAccessibleName("Quality rating (descending)");
@@ -6542,7 +6568,9 @@ test.describe("Search results", () => {
                         // button and takes no room of its own.
                         const content = [...button.children].filter(
                             (child) =>
-                                !child.classList.contains("MuiTouchRipple-root"),
+                                !child.classList.contains(
+                                    "MuiTouchRipple-root",
+                                ),
                         );
                         const buttonContent = content.reduce(
                             (sum, child) =>
@@ -6576,7 +6604,8 @@ test.describe("Search results", () => {
                                 widest.getBoundingClientRect().width +
                                 padding(widest.closest("td")!),
                             widestBadge: widest.textContent,
-                            headerFits: header.scrollWidth <= header.clientWidth,
+                            headerFits:
+                                header.scrollWidth <= header.clientWidth,
                         };
                     });
                     test.info().annotations.push({
@@ -6596,18 +6625,13 @@ test.describe("Search results", () => {
                         description: String(density.titleContentWidth),
                     });
                     await page.getByTestId("sort-quality").click();
-                    await expect(page.getByTestId("sort-quality")).toHaveAttribute(
-                        "data-sort-direction",
-                        "asc",
-                    );
+                    await expect(
+                        page.getByTestId("sort-quality"),
+                    ).toHaveAttribute("data-sort-direction", "asc");
                 }
-                await expect.poll(rowIds).toEqual([
-                    "low",
-                    "mid",
-                    "top",
-                    "unrated-a",
-                    "unrated-b",
-                ]);
+                await expect
+                    .poll(rowIds)
+                    .toEqual(["low", "mid", "top", "unrated-a", "unrated-b"]);
 
                 // The refine section, after the Quality quick filters and
                 // before "Title contains", docked and in the drawer alike.
@@ -6621,8 +6645,9 @@ test.describe("Search results", () => {
                     "number-filter-min-refine-quality-rating",
                 );
                 await expect(minimum).toBeVisible();
-                const top = async (locator: import("@playwright/test").Locator) =>
-                    (await locator.boundingBox())!.y;
+                const top = async (
+                    locator: import("@playwright/test").Locator,
+                ) => (await locator.boundingBox())!.y;
                 const quickFiltersTop = await top(
                     sidebar.getByTestId("refine-quality-filters"),
                 );
@@ -6663,8 +6688,9 @@ test.describe("Search results", () => {
             }
         } finally {
             const restore = await hydra.getConfig();
-            (restore.searching as Record<string, unknown>).showMovieQualityIndicator =
-                indicatorBefore;
+            (
+                restore.searching as Record<string, unknown>
+            ).showMovieQualityIndicator = indicatorBefore;
             await hydra.saveConfig(restore);
         }
     });
@@ -6914,7 +6940,9 @@ test.describe("Search results", () => {
 
             // #1110's second half: a far page is one pick away. Four pages
             // fit the wide run without an ellipsis, so this needs more.
-            await expect(page.getByTestId("results-page-select")).toHaveCount(0);
+            await expect(page.getByTestId("results-page-select")).toHaveCount(
+                0,
+            );
         });
 
         test("should jump to a far page through the page select", async ({
@@ -6963,10 +6991,16 @@ test.describe("Search results", () => {
 
             // The wide run: two boundary pages, two siblings each side.
             await expect(
-                bottomPager.getByRole("button", {name: "Go to page 2", exact: true}),
+                bottomPager.getByRole("button", {
+                    name: "Go to page 2",
+                    exact: true,
+                }),
             ).toBeVisible();
             await expect(
-                bottomPager.getByRole("button", {name: "Go to page 19", exact: true}),
+                bottomPager.getByRole("button", {
+                    name: "Go to page 19",
+                    exact: true,
+                }),
             ).toBeVisible();
 
             await page.getByRole("combobox", {name: "Jump to page"}).click();
@@ -6987,7 +7021,10 @@ test.describe("Search results", () => {
             await page.setViewportSize({width: 390, height: 844});
             await expect(page.getByTestId("results-pager-top")).toHaveCount(0);
             await expect(
-                bottomPager.getByRole("button", {name: "Go to page 2", exact: true}),
+                bottomPager.getByRole("button", {
+                    name: "Go to page 2",
+                    exact: true,
+                }),
             ).toHaveCount(0);
             await expect(
                 page.getByRole("combobox", {name: "Jump to page"}),

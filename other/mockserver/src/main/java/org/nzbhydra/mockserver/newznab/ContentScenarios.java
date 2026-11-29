@@ -32,6 +32,24 @@ public final class ContentScenarios {
 
     private static final List<String> MOVIE_TITLE_WORDS = List.of("cam", "ts", "blu-ray 2160p", "web-dl 1080p", "bluray 1080p", "3d bluray", "x265", "h265", "hevc", "xevc");
 
+    /**
+     * Audio ("language") and subtitle ("subs") attributes for the movie results (#1131), mixing codes and names the way
+     * real indexers do, as one combined value or as several attributes. Each entry is a list of name/value pairs; the
+     * first one has none at all.
+     */
+    private static final List<List<NewznabAttribute>> MOVIE_LANGUAGES = List.of(
+        List.of(),
+        List.of(new NewznabAttribute("language", "English")),
+        List.of(new NewznabAttribute("subs", "en, de")),
+        List.of(new NewznabAttribute("language", "de"), new NewznabAttribute("subs", "English")),
+        List.of(new NewznabAttribute("language", "German"), new NewznabAttribute("subs", "Korean - Japanese")),
+        List.of(new NewznabAttribute("language", "Japanese"), new NewznabAttribute("subs", "english"), new NewznabAttribute("subs", "german")),
+        List.of(new NewznabAttribute("language", "Korean")),
+        List.of(new NewznabAttribute("subs", "Japanese")),
+        List.of(new NewznabAttribute("language", "en"), new NewznabAttribute("language", "japanese"), new NewznabAttribute("subs", "de")),
+        List.of(new NewznabAttribute("language", "korean"), new NewznabAttribute("subs", "en"), new NewznabAttribute("subs", "Korean"))
+    );
+
     private ContentScenarios() {
     }
 
@@ -121,7 +139,7 @@ public final class ContentScenarios {
 
     public static Scenario movies() {
         return new Scenario("content-movies",
-                "A full page of movie results with quality words in their titles and a cover URL",
+            "A full page of movie results with quality words in their titles, a cover URL and a mix of audio and subtitle languages",
                 Match.queryContains(MOVIES_QUERY_PART),
                 Respond.generated(context -> NewznabMockRequest.builder()
                                 .numberOfResults(IndexerPersona.API_MAX)
@@ -135,6 +153,9 @@ public final class ContentScenarios {
                             item.getNewznabAttributes().add(new NewznabAttribute("coverurl", "https://artworks.thetvdb.com/banners/v4/movie/358180/posters/698143e3d4a3f.jpg"));
                             item.setCategory("Movies");
                             item.getNewznabAttributes().add(new NewznabAttribute("category", "2050"));
+                            //Picked by title so that a result always has the same languages
+                            MOVIE_LANGUAGES.get(Math.floorMod(item.getTitle().hashCode(), MOVIE_LANGUAGES.size()))
+                                .forEach(attribute -> item.getNewznabAttributes().add(new NewznabAttribute(attribute.getName(), attribute.getValue())));
                         }));
     }
 
