@@ -3690,6 +3690,7 @@ describe("SearchResults", () => {
             ["Show covers", false],
             ["Hide downloaded results (0)", false],
             ["Mark groups with downloaded results", false],
+            ["Show languages", false],
             ["Show indexer summary", true],
             ["Category", true],
             ["Details", true],
@@ -5159,6 +5160,7 @@ describe("SearchResults", () => {
             "showDetailsColumn",
             "showDuplicateControls",
             "showIndexerSummary",
+            "showLanguages",
             "showZipButton",
             "sidebarCollapsed",
             "sorting",
@@ -10039,3 +10041,165 @@ function downloadActionResponse(
               ],
     };
 }
+
+// #1131: "Show languages" -- an icon on results whose indexer sent audio or
+// subtitle languages, and the refine sidebar's language filters, which exist
+// only for the configured `searching.languagesToDisplay`.
+describe("SearchResults with languages", () => {
+    afterEach(() => {
+        delete window.__NZBHYDRA_BOOTSTRAP__;
+    });
+
+    const languageData = {
+        ...response,
+        numberOfAvailableResults: 3,
+        searchResults: [
+            {
+                searchResultId: "1",
+                title: "English subs",
+                indexer: "One",
+                category: "Movies",
+                epoch: 1_700_000_000,
+                audioLanguages: ["English"],
+                subtitleLanguages: ["English", "French"],
+            },
+            {
+                searchResultId: "2",
+                title: "German only",
+                indexer: "One",
+                category: "Movies",
+                epoch: 1_600_000_000,
+                audioLanguages: ["German"],
+                subtitleLanguages: ["German"],
+            },
+            {
+                searchResultId: "3",
+                title: "No language info",
+                indexer: "Two",
+                category: "Movies",
+                epoch: 1_500_000_000,
+            },
+        ],
+    };
+
+    function configureLanguages(languages: string[]): void {
+        window.__NZBHYDRA_BOOTSTRAP__ = {
+            baseUrl: "/",
+            safeConfig: {searching: {languagesToDisplay: languages}},
+        };
+    }
+
+    const languageLabels = () =>
+        screen
+            .queryAllByTestId("search-result-languages")
+            .map((icon) => [
+                icon.closest("tr")?.getAttribute("data-result-title"),
+                icon.querySelector("title")?.textContent,
+            ]);
+
+    const visibleTitles = () =>
+        screen
+            .getAllByTestId("search-result-row")
+            .map((row) => row.getAttribute("data-result-title"));
+
+    it("should show no icon and no filters while the option is off", () => {
+        configureLanguages(["English"]);
+        renderResults(<SearchResults data={languageData} />);
+        expandRefineSidebar();
+        expect(languageLabels()).toEqual([]);
+        expect(screen.queryByTestId("refine-audio-languages")).toBeNull();
+    });
+
+    it("should list the configured languages a result has and say when it has none of them", () => {
+        configureLanguages(["English"]);
+        renderResults(<SearchResults data={languageData} />);
+        fireEvent.click(displayOption("Show languages"));
+        closeDisplayOptions();
+        expect(languageLabels()).toEqual([
+            ["English subs", "Audio: English. Subtitles: English"],
+            [
+                "German only",
+                "Audio: none of your languages (1 other). Subtitles: none of your languages (1 other)",
+            ],
+        ]);
+        expect(storedChoices()).toMatchObject({showLanguages: true});
+    });
+
+    it("should list every language and hint at the configuration while none are configured", () => {
+        configureLanguages([]);
+        seedChoices(JSON.stringify({showLanguages: true}));
+        renderResults(<SearchResults data={languageData} />);
+        expect(languageLabels()).toEqual([
+            ["English subs", "Audio: English. Subtitles: English, French"],
+            ["German only", "Audio: German. Subtitles: German"],
+        ]);
+        expect(
+            within(openDisplayOptions()).getByTestId(
+                "display-option-show-languages-hint",
+            ),
+        ).toHaveTextContent("Languages to display");
+        closeDisplayOptions();
+        expandRefineSidebar();
+        expect(screen.queryByTestId("refine-audio-languages")).toBeNull();
+        expect(screen.queryByTestId("refine-subtitle-languages")).toBeNull();
+    });
+
+    it("should not hint at the configuration once languages are configured", () => {
+        configureLanguages(["English"]);
+        seedChoices(JSON.stringify({showLanguages: true}));
+        renderResults(<SearchResults data={languageData} />);
+        expect(
+            within(openDisplayOptions()).queryByTestId(
+                "display-option-show-languages-hint",
+            ),
+        ).toBeNull();
+    });
+
+    it("should filter by subtitle language and hide results without language info", () => {
+        configureLanguages(["English", "German"]);
+        seedChoices(JSON.stringify({showLanguages: true}));
+        renderResults(<SearchResults data={languageData} />);
+        expandRefineSidebar();
+        expect(visibleTitles()).toEqual([
+            "English subs",
+            "German only",
+            "No language info",
+        ]);
+        fireEvent.click(
+            within(screen.getByTestId("refine-subtitle-languages")).getByRole(
+                "button",
+                {name: "English"},
+            ),
+        );
+        expect(visibleTitles()).toEqual(["English subs"]);
+        fireEvent.click(
+            within(screen.getByTestId("refine-subtitle-languages")).getByRole(
+                "button",
+                {name: "German"},
+            ),
+        );
+        expect(visibleTitles()).toEqual(["English subs", "German only"]);
+    });
+
+    it("should filter by audio language and drop the filter when the option is switched off", () => {
+        configureLanguages(["German"]);
+        seedChoices(JSON.stringify({showLanguages: true}));
+        renderResults(<SearchResults data={languageData} />);
+        expandRefineSidebar();
+        fireEvent.click(
+            within(screen.getByTestId("refine-audio-languages")).getByRole(
+                "button",
+                {name: "German"},
+            ),
+        );
+        expect(visibleTitles()).toEqual(["German only"]);
+        fireEvent.click(displayOption("Show languages"));
+        closeDisplayOptions();
+        expect(visibleTitles()).toEqual([
+            "English subs",
+            "German only",
+            "No language info",
+        ]);
+        expect(screen.queryByTestId("refine-audio-languages")).toBeNull();
+    });
+});

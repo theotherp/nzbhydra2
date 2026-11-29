@@ -556,6 +556,20 @@ public class SearchResultAcceptorTest {
     }
 
     @Test
+    void shouldMatchLanguagesToKeepRegardlessOfNotation() {
+        when(searchingConfig.getLanguagesToKeep()).thenReturn(Arrays.asList("English"));
+        item.setTitle("Some result");
+        item.setLanguages(Arrays.asList("en-US"));
+        assertIsAccepted(testee.checkForLanguage(HashMultiset.create(), item));
+
+        item.setLanguages(Arrays.asList("english"));
+        assertIsAccepted(testee.checkForLanguage(HashMultiset.create(), item));
+
+        item.setLanguages(Arrays.asList("de"));
+        assertIsRejected(testee.checkForLanguage(HashMultiset.create(), item));
+    }
+
+    @Test
     void shouldRejectItemWithWrongAttribute() {
         when(indexerConfig.getAttributeWhitelist()).thenReturn(Arrays.asList("subs=English"));
         item.setTitle("Some result");

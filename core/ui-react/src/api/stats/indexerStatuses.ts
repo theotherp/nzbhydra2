@@ -75,26 +75,11 @@ export function parseIndexerStatuses(response: unknown): IndexerStatusList {
         if (parsed.success) statuses.push(parsed.data);
         else malformedCount++;
     }
-    return {statuses: statuses.sort(statusOrder), malformedCount};
+    return {statuses, malformedCount};
 }
 
 class MalformedIndexerStatusesResponseError extends Error {
     constructor() {
         super("The indexer statuses response has an invalid format");
     }
-}
-
-function statusOrder(left: IndexerStatus, right: IndexerStatus): number {
-    const states = [
-        "ENABLED",
-        "DISABLED_SYSTEM_TEMPORARY",
-        "DISABLED_SYSTEM",
-        "DISABLED_USER",
-    ];
-    return (
-        states.indexOf(left.state) - states.indexOf(right.state) ||
-        left.indexer.localeCompare(right.indexer, undefined, {
-            sensitivity: "base",
-        })
-    );
 }

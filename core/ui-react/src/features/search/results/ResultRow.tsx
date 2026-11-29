@@ -4,6 +4,7 @@ import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlineOutlined";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
+import TranslateIcon from "@mui/icons-material/Translate";
 import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
 import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -26,6 +27,7 @@ import {CoverLightbox} from "./CoverLightbox";
 import {DirectDownloadActions} from "./DownloadActions";
 import {buildQualityTooltipSections, qualityBadgeSeverity, resultQualityRating,} from "./qualityBadge";
 import {ResultDetailLinks} from "./ResultDetailLinks";
+import {hasLanguageInfo, languageSummary, languageSummaryText,} from "./resultLanguages";
 import {formatResultDetails, formatResultSize} from "./resultTable";
 import {SendToBlackHoleButton} from "./SendToBlackHoleButton";
 import {SendToDownloaderButtons} from "./SendToDownloaderButtons";
@@ -247,6 +249,7 @@ export const ResultRow = memo(function ResultRow({
     groupDownloadMark,
     indexerColors,
     isNewGroup,
+    languagesToDisplay,
     maySeeDetailsDl,
     nestingLevel,
     onDownloaded,
@@ -316,6 +319,10 @@ export const ResultRow = memo(function ResultRow({
     // rebuilding it per row keeps `ResultRow`'s `memo` meaningful.
     indexerColors: Record<string, string>;
     isNewGroup: boolean;
+    // #1131: the configured languages to display while "Show languages" is
+    // on (empty when none are configured), `undefined` while it is off. One
+    // parent-memoized reference, for `memo`.
+    languagesToDisplay: string[] | undefined;
     maySeeDetailsDl: boolean;
     nestingLevel: number;
     onDownloaded: (resultId: string) => void;
@@ -559,6 +566,13 @@ export const ResultRow = memo(function ResultRow({
                                         />
                                     )}
                                 <Box>{column.value(result)}</Box>
+                                {languagesToDisplay !== undefined &&
+                                    hasLanguageInfo(result) && (
+                                        <LanguagesIndicator
+                                            configured={languagesToDisplay}
+                                            result={result}
+                                        />
+                                    )}
                             </Stack>
                         ) : isIndexer ? (
                             <Stack
@@ -1111,6 +1125,59 @@ function GroupDownloadMarker({
                 data-mark={mark}
                 data-testid="search-result-group-download-mark"
                 fontSize="small"
+                titleAccess={label}
+            />
+        </Tooltip>
+    );
+}
+
+/**
+ * #1131: the "Show languages" icon after a result's title, rendered only
+ * when its indexer sent audio or subtitle languages. The tooltip lists the
+ * configured languages the result has -- or all of them while none are
+ * configured -- per kind, and says so when it has none of them.
+ */
+function LanguagesIndicator({
+    configured,
+    result,
+}: {
+    configured: string[];
+    result: SearchResult;
+}) {
+    const lines = [
+        {
+            label: "Audio",
+            text: languageSummaryText(
+                languageSummary(result.audioLanguages, configured),
+            ),
+        },
+        {
+            label: "Subtitles",
+            text: languageSummaryText(
+                languageSummary(result.subtitleLanguages, configured),
+            ),
+        },
+    ];
+    const label = lines.map((line) => `${line.label}: ${line.text}`).join(". ");
+    return (
+        <Tooltip
+            title={
+                <Stack>
+                    {lines.map((line) => (
+                        <Box key={line.label}>
+                            <Box component="span" sx={{fontWeight: "bold"}}>
+                                {line.label}:
+                            </Box>{" "}
+                            {line.text}
+                        </Box>
+                    ))}
+                </Stack>
+            }
+        >
+            <TranslateIcon
+                data-testid="search-result-languages"
+                fontSize="small"
+                sx={{color: "text.secondary", flexShrink: 0}}
                 titleAccess={label}
             />
         </Tooltip>

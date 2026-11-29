@@ -2,6 +2,7 @@ package org.nzbhydra.config.safeconfig;
 
 import lombok.Getter;
 import org.nzbhydra.config.SearchingConfig;
+import org.nzbhydra.searching.LanguageNormalizer;
 
 import java.util.List;
 
@@ -17,6 +18,7 @@ public class SafeSearchingConfig {
     private final List<String> customQuickFilterButtons;
     private final List<String> preselectQuickFilterButtons;
     private final boolean showQualityIndicator;
+    private final List<String> languagesToDisplay;
 
     public SafeSearchingConfig(SearchingConfig searchingConfig) {
         coverSize = searchingConfig.getCoverSize();
@@ -27,6 +29,7 @@ public class SafeSearchingConfig {
         maxAge = searchingConfig.getMaxAge().orElse(null);
         ignoreTemporarilyDisabled = searchingConfig.isIgnoreTemporarilyDisabled();
         showQualityIndicator = searchingConfig.isShowMovieQualityIndicator();
+        languagesToDisplay = LanguageNormalizer.normalize(searchingConfig.getLanguagesToDisplay());
     }
 
 

@@ -73,6 +73,13 @@ export type SearchResult = {
      */
     qualityRating?: number;
     qualityWarnings?: string[];
+    /**
+     * #1131: the result's audio and subtitle languages, normalized by the
+     * backend to English language names ("en-US" and "English (US)" both
+     * arrive as "English"). Absent or empty when the indexer sent none.
+     */
+    audioLanguages?: string[];
+    subtitleLanguages?: string[];
 };
 
 /**
@@ -352,6 +359,14 @@ const resultSchema = z.object({
         .nullish()
         .transform((value) => value ?? undefined),
     qualityWarnings: z
+        .array(z.string())
+        .nullish()
+        .transform((value) => value ?? undefined),
+    audioLanguages: z
+        .array(z.string())
+        .nullish()
+        .transform((value) => value ?? undefined),
+    subtitleLanguages: z
         .array(z.string())
         .nullish()
         .transform((value) => value ?? undefined),

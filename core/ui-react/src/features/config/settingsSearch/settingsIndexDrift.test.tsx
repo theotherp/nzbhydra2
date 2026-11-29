@@ -21,7 +21,7 @@ import {IndexersConfigTab} from "../indexers/IndexersConfigTab";
 import {MainConfigTab} from "../main/MainConfigTab";
 import {NotificationsConfigTab} from "../notifications/NotificationsConfigTab";
 import {SearchingConfigTab} from "../searching/SearchingConfigTab";
-import {settingsIndexForTab, type SettingsIndexEntry} from "./settingsIndex";
+import {type SettingsIndexEntry, settingsIndexForTab} from "./settingsIndex";
 
 /**
  * The drift test that keeps `C-CONFIG-SETTINGS-INDEX` honest.
@@ -141,6 +141,7 @@ const SEARCHING_VALUES: ConfigValues = {
         forbiddenWords: [],
         language: "en",
         languagesToKeep: [],
+        languagesToDisplay: [],
         preselectQuickFilterButtons: [],
         removeTrailing: [],
         requiredWords: [],

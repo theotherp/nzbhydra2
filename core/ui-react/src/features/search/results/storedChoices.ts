@@ -38,6 +38,8 @@ export type StoredChoices = {
     highlightRecent?: boolean;
     // #1128: "Mark groups with downloaded results", off by default.
     markDownloadedGroups?: boolean;
+    // #1131: "Show languages", off by default.
+    showLanguages?: boolean;
     // FM-199 (ADR-0054): whether the per-indexer summary above the toolbar is
     // expanded -- legacy's `indexerStatusesExpanded`
     // (`search-results-controller.js:161,980-982` at `3ce28441e^`), which it
@@ -109,6 +111,7 @@ const BOOLEAN_CHOICES = [
     "showDetailsColumn",
     "showDuplicateControls",
     "showIndexerSummary",
+    "showLanguages",
     "showZipButton",
     "sidebarCollapsed",
 ] as const satisfies readonly Exclude<keyof StoredChoices, "sorting">[];

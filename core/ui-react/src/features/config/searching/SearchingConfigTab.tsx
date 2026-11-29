@@ -165,13 +165,19 @@ export function SearchingConfigTab() {
                     advanced
                 />
                 {/*
-                 * Free text, as legacy has it: the backend compares the
-                 * configured entries against whatever language string an
-                 * indexer returned, and there is no curated list anywhere to
-                 * reproduce.
+                 * Free text, as legacy has it. Since #1131 the backend maps
+                 * both the configured entries and the indexers' values to
+                 * English language names before comparing, so "en", "eng"
+                 * and "English" are the same entry.
                  */}
                 <ChipsSetting
                     {...indexedSetting("searching.languagesToKeep")}
+                />
+                {/* #1131: the languages the results page's "Show languages"
+                    icon and language filters are about. */}
+                <ChipsSetting
+                    {...indexedSetting("searching.languagesToDisplay")}
+                    advanced
                 />
                 <NumberSetting
                     {...indexedSetting("searching.maxAge")}

@@ -576,6 +576,7 @@ export function ResultsTable({
     highlightRecent,
     indexerColors,
     invertVisibleSelection,
+    languagesToDisplay,
     maySeeDetailsDl,
     rowDescriptors,
     selectAllVisible,
@@ -611,6 +612,8 @@ export function ResultsTable({
     highlightRecent: boolean;
     indexerColors: Record<string, string>;
     invertVisibleSelection: () => void;
+    // #1131: see `ResultRow`'s prop of the same name.
+    languagesToDisplay: string[] | undefined;
     maySeeDetailsDl: boolean;
     rowDescriptors: VisibleRowDescriptor[];
     selectAllVisible: () => void;
@@ -1010,6 +1013,7 @@ export function ResultsTable({
                                 }
                                 groupDownloadMark={row.groupDownloadMark?.kind}
                                 indexerColors={indexerColors}
+                                languagesToDisplay={languagesToDisplay}
                                 isNewGroup={row.isNewGroup}
                                 key={row.result.searchResultId}
                                 maySeeDetailsDl={maySeeDetailsDl}

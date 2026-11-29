@@ -267,10 +267,12 @@ describe("activeFilterCount", () => {
         expect(activeFilterCount(otherDefaults, otherDefaults)).toBe(0);
     });
 
-    it("should count every one of the nine dimensions it covers", () => {
+    it("should count every one of the eleven dimensions it covers", () => {
         expect(
             activeFilterCount(
                 {
+                    audioLanguages: ["English"],
+                    subtitleLanguages: ["German"],
                     age: {min: "1", max: ""},
                     categories: ["Movies"],
                     downloadTypes: ["NZB"],
@@ -283,7 +285,7 @@ describe("activeFilterCount", () => {
                 },
                 base(),
             ),
-        ).toBe(9);
+        ).toBe(11);
     });
 
     // FM-201: the quality rating range is one more range dimension.

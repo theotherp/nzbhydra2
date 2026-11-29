@@ -77,6 +77,7 @@ export function RefineSidebar({
     filteredCount,
     filters,
     indexerOpen,
+    languageOptions = [],
     onClearAll,
     onDrawerOpenChange,
     onToggleCategoryOpen,
@@ -124,6 +125,11 @@ export function RefineSidebar({
     filteredCount: number;
     filters: ResultFilters;
     indexerOpen: boolean;
+    // #1131: the configured languages to display, offered by the "Audio
+    // language" and "Subtitles" sections; empty hides both sections, which
+    // `SearchResults` does while "Show languages" is off or nothing is
+    // configured.
+    languageOptions?: string[];
     onClearAll: () => void;
     onDrawerOpenChange: (open: boolean) => void;
     onToggleCategoryOpen: () => void;
@@ -197,6 +203,17 @@ export function RefineSidebar({
         filters.title,
         (next) => setFilters((current) => ({...current, title: next})),
     );
+    const toggleLanguage = (
+        key: "audioLanguages" | "subtitleLanguages",
+        language: string,
+    ) => {
+        setFilters((current) => ({
+            ...current,
+            [key]: current[key].includes(language)
+                ? current[key].filter((value) => value !== language)
+                : [...current[key], language],
+        }));
+    };
     const toggleDownloadType = (type: string) => {
         setFilters((current) => ({
             ...current,
@@ -271,6 +288,49 @@ export function RefineSidebar({
                     value={title}
                 />
             </RefineSection>
+            {/* #1131: chips like the quality filters, one per configured
+                language. Unlike the multiselects below, nothing is selected
+                by default and selecting filters: a result must have one of
+                the selected languages. */}
+            {languageOptions.length > 0 &&
+                (
+                    [
+                        {
+                            key: "audioLanguages",
+                            label: "Audio language",
+                            testId: "refine-audio-languages",
+                        },
+                        {
+                            key: "subtitleLanguages",
+                            label: "Subtitles",
+                            testId: "refine-subtitle-languages",
+                        },
+                    ] as const
+                ).map((section) => (
+                    <RefineSection key={section.key} label={section.label}>
+                        <Stack
+                            data-testid={section.testId}
+                            direction="row"
+                            sx={{
+                                flexWrap: "wrap",
+                                gap: 0.75,
+                            }}
+                        >
+                            {languageOptions.map((language) => (
+                                <RefineChip
+                                    active={filters[section.key].includes(
+                                        language,
+                                    )}
+                                    key={language}
+                                    label={language}
+                                    onToggle={() =>
+                                        toggleLanguage(section.key, language)
+                                    }
+                                />
+                            ))}
+                        </Stack>
+                    </RefineSection>
+                ))}
             {showCategorySection && (
                 <RefineMultiselect
                     entries={categoryEntries}

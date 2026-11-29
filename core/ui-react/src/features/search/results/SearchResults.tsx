@@ -44,6 +44,7 @@ import {
 import {IndexerSummary} from "./IndexerSummary";
 import {resultQualityRating, showsQualityColumn} from "./qualityBadge";
 import {RefineSidebar} from "./RefineSidebar";
+import {languagesToDisplayFromSafeConfig} from "./resultLanguages";
 import type {ExpandSlots} from "./ResultRow";
 import {ResultsAlerts} from "./ResultsAlerts";
 import {ResultsPager} from "./ResultsPager";
@@ -71,6 +72,7 @@ import {
     groupDownloadMark,
     groupResults,
     indexerColorsFromSafeConfig,
+    languageFiltersWithin,
     loadMoreAmounts,
     pageOfGroups,
     preselectedQuickFilters,
@@ -205,6 +207,12 @@ export function SearchResults({
         () => indexerColorsFromSafeConfig(effectiveSafeConfig),
         [effectiveSafeConfig],
     );
+    // #1131: `searching.languagesToDisplay`, live for the same reason, and
+    // memoized because every `ResultRow` takes it.
+    const languagesToDisplay = useMemo(
+        () => languagesToDisplayFromSafeConfig(effectiveSafeConfig),
+        [effectiveSafeConfig],
+    );
     // FM-186: the enabled downloaders every row renders a send button for.
     // Live (ADR-0017) and memoized for the same two reasons as the colours
     // above -- a downloader enabled or removed in Config -> Downloading
@@ -284,6 +292,7 @@ export function SearchResults({
         setShowCovers,
         setShowDuplicateControls,
         setShowIndexerSummary,
+        setShowLanguages,
         setShowZipButton,
         setSidebarCollapsed,
         setSorting,
@@ -292,6 +301,7 @@ export function SearchResults({
         showDetailsColumn,
         showDuplicateControls,
         showIndexerSummary,
+        showLanguages,
         showZipButton,
         sidebarCollapsed,
         sorting,
@@ -440,23 +450,42 @@ export function SearchResults({
             clearColumnFilter(current, filterDefaults, "quality"),
         );
     }
+    // #1131: the language filters exist only while "Show languages" is on
+    // and languages are configured -- the configured ones are their options.
+    // A selected language that is no longer offered is dropped, like a
+    // hidden column's filter. Adjusted during render; `languageFiltersWithin`
+    // returns the same object once nothing is left to drop, so this settles.
+    const languageFiltersShown = showLanguages && languagesToDisplay.length > 0;
+    const offeredLanguages = useMemo(
+        () => (languageFiltersShown ? languagesToDisplay : []),
+        [languageFiltersShown, languagesToDisplay],
+    );
+    if (languageFiltersWithin(filters, offeredLanguages) !== filters) {
+        setFilters((current) =>
+            languageFiltersWithin(current, offeredLanguages),
+        );
+    }
     // FM-200: the filters as they apply, with a hidden column's refine
     // dimension held at its default.
-    const effectiveFilters = useMemo(
-        () =>
-            withoutHiddenColumnFilters(filters, filterDefaults, {
+    const effectiveFilters = useMemo(() => {
+        const withColumns = withoutHiddenColumnFilters(
+            filters,
+            filterDefaults,
+            {
                 category: !showCategoryColumn,
                 grabs: !showDetailsColumn,
                 quality: !showQualityColumn,
-            }),
-        [
-            filterDefaults,
-            filters,
-            showCategoryColumn,
-            showDetailsColumn,
-            showQualityColumn,
-        ],
-    );
+            },
+        );
+        return languageFiltersWithin(withColumns, offeredLanguages);
+    }, [
+        filterDefaults,
+        filters,
+        offeredLanguages,
+        showCategoryColumn,
+        showDetailsColumn,
+        showQualityColumn,
+    ]);
     const filteredResults = useMemo(
         () =>
             filterResults(
@@ -1430,6 +1459,7 @@ export function SearchResults({
                     indexerSummaryAllowed={indexerSummaryAllowed}
                     invertVisibleSelection={invertVisibleSelection}
                     markDownloadedGroups={markDownloadedGroups}
+                    languagesConfigured={languagesToDisplay.length > 0}
                     moreResultsAvailable={moreResultsAvailable}
                     onLoadMore={onLoadMore}
                     onRevealIndexerSummary={revealIndexerSummary}
@@ -1463,6 +1493,7 @@ export function SearchResults({
                     setShowCovers={setShowCovers}
                     setShowDuplicateControls={setShowDuplicateControls}
                     setShowIndexerSummary={setShowIndexerSummary}
+                    setShowLanguages={setShowLanguages}
                     setShowZipButton={setShowZipButton}
                     setSorting={setSorting}
                     showCategoryColumn={showCategoryColumn}
@@ -1470,6 +1501,7 @@ export function SearchResults({
                     showDetailsColumn={showDetailsColumn}
                     showDuplicateControls={showDuplicateControls}
                     showIndexerSummary={showIndexerSummary}
+                    showLanguages={showLanguages}
                     showZipButton={showZipButton}
                     sorting={sorting}
                     table={table}
@@ -1507,6 +1539,7 @@ export function SearchResults({
                             filteredCount={filteredResults.length}
                             filters={effectiveFilters}
                             indexerOpen={indexerOpen}
+                            languageOptions={offeredLanguages}
                             onClearAll={clearAllFilters}
                             onDrawerOpenChange={setRefineDrawerOpen}
                             onToggleCategoryOpen={() =>
@@ -1550,6 +1583,9 @@ export function SearchResults({
                             highlightRecent={highlightRecent}
                             indexerColors={indexerColors}
                             invertVisibleSelection={invertVisibleSelection}
+                            languagesToDisplay={
+                                showLanguages ? languagesToDisplay : undefined
+                            }
                             maySeeDetailsDl={maySeeDetailsDl}
                             rowDescriptors={rowDescriptors}
                             selectAllVisible={selectAllVisible}

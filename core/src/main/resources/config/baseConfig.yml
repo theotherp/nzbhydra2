@@ -297,7 +297,7 @@ main:
   backupEveryXDays: 7
   backupBeforeUpdate: true
   checkOpenPort: true
-  configVersion: 27
+  configVersion: 28
   databaseCompactTime: 15000
   databaseRetentionTime: 1000
   databaseWriteDelay: 500
@@ -401,6 +401,7 @@ searching:
   keepSearchResultsForDays: 14
   language: "en"
   languagesToKeep: []
+  languagesToDisplay: [ ]
   loadAllCachedOnInternal: true
   loadLimitInternal: 100
   maxAge: null

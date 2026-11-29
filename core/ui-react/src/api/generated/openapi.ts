@@ -3359,6 +3359,7 @@ export interface components {
             keepSearchResultsForDays?: number;
             language?: string;
             languagesToKeep?: string[];
+            languagesToDisplay?: string[];
             loadAllCachedOnInternal?: boolean;
             /** Format: int32 */
             loadLimitInternal?: number;
@@ -3530,6 +3531,8 @@ export interface components {
             /** Format: int32 */
             qualityRating?: number;
             qualityWarnings?: string[];
+            audioLanguages?: string[];
+            subtitleLanguages?: string[];
         };
         SavedSearchRequest: {
             request?: components["schemas"]["SearchRequestParameters"];
@@ -4004,6 +4007,7 @@ export interface components {
             customQuickFilterButtons?: string[];
             preselectQuickFilterButtons?: string[];
             showQualityIndicator?: boolean;
+            languagesToDisplay?: string[];
         };
         ChangelogChangeEntry: {
             type?: string;

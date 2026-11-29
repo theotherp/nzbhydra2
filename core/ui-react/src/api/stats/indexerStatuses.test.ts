@@ -1,10 +1,10 @@
 import {describe, expect, it, vi} from "vitest";
-
-import {getIndexerStatuses, parseIndexerStatuses} from "./indexerStatuses";
 import {ApiTransport} from "../transport";
 
+import {getIndexerStatuses, parseIndexerStatuses} from "./indexerStatuses";
+
 describe("indexer statuses API", () => {
-    it("should validate entries, retain partial data, and sort state then name", () => {
+    it("should validate entries, retain partial data, and keep the backend's order", () => {
         expect(
             parseIndexerStatuses([
                 {indexer: "Zulu", state: "DISABLED_USER"},
@@ -13,8 +13,8 @@ describe("indexer statuses API", () => {
             ]),
         ).toEqual({
             statuses: [
-                {indexer: "alpha", state: "ENABLED", apiHits: 1},
                 {indexer: "Zulu", state: "DISABLED_USER"},
+                {indexer: "alpha", state: "ENABLED", apiHits: 1},
             ],
             malformedCount: 1,
         });

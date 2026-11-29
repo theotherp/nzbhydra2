@@ -53,5 +53,13 @@ public class SearchResultWebTO {
     private String torrentDownloadFactor;
     private Integer qualityRating;
     private List<String> qualityWarnings;
+    /**
+     * Audio languages of the result, normalized to English language names (#1131).
+     */
+    private List<String> audioLanguages;
+    /**
+     * Subtitle languages of the result, normalized to English language names (#1131).
+     */
+    private List<String> subtitleLanguages;
 
 }

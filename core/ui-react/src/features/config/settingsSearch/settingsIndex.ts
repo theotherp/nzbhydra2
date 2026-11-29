@@ -791,9 +791,15 @@ const SEARCHING_ENTRIES = tabEntries("searching", ({fieldset}) => {
             path: "searching.forbiddenPosters",
         },
         {
-            help: "If an indexer returns the language in the results only those results with configured languages will be used. Apply words with return key.",
+            help: "If an indexer returns the language in the results only those results with configured languages will be used. Use language names (e.g. English) or codes (e.g. en). Apply words with return key.",
             label: "Languages to keep",
             path: "searching.languagesToKeep",
+        },
+        {
+            advanced: true,
+            help: 'Audio and subtitle languages to show for search results when "Show languages" is enabled in the results page display options. Only these languages are listed and offered as filters. Use language names (e.g. English) or codes (e.g. en). Apply words with return key.',
+            label: "Languages to display",
+            path: "searching.languagesToDisplay",
         },
         {
             help: "Results older than this are ignored. Can be overwritten per search.",

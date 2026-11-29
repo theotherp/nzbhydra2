@@ -87,6 +87,7 @@ export function ResultsToolbar({
     indexerFailureCount,
     markDownloadedGroups,
     indexerSummaryAllowed,
+    languagesConfigured,
     invertVisibleSelection,
     moreResultsAvailable,
     onLoadMore,
@@ -119,6 +120,7 @@ export function ResultsToolbar({
     setShowCovers,
     setShowDuplicateControls,
     setShowIndexerSummary,
+    setShowLanguages,
     setShowZipButton,
     setSorting,
     showCategoryColumn,
@@ -126,6 +128,7 @@ export function ResultsToolbar({
     showDetailsColumn,
     showDuplicateControls,
     showIndexerSummary,
+    showLanguages,
     showZipButton,
     sorting,
     table,
@@ -169,6 +172,8 @@ export function ResultsToolbar({
     invertVisibleSelection: () => void;
     // #1128: "Mark groups with downloaded results".
     markDownloadedGroups: boolean;
+    // #1131: whether any language to display is configured.
+    languagesConfigured: boolean;
     moreResultsAvailable: boolean;
     onLoadMore?: (loadAll: boolean, limit?: number) => Promise<number | void>;
     onSaveSearch?: () => Promise<void>;
@@ -208,6 +213,7 @@ export function ResultsToolbar({
     setShowCovers: Dispatch<SetStateAction<boolean>>;
     setShowDuplicateControls: Dispatch<SetStateAction<boolean>>;
     setShowIndexerSummary: Dispatch<SetStateAction<boolean>>;
+    setShowLanguages: Dispatch<SetStateAction<boolean>>;
     setShowZipButton: Dispatch<SetStateAction<boolean>>;
     setSorting: (next: SortingState) => void;
     showCategoryColumn: boolean;
@@ -215,6 +221,7 @@ export function ResultsToolbar({
     showDetailsColumn: boolean;
     showDuplicateControls: boolean;
     showIndexerSummary: boolean;
+    showLanguages: boolean;
     // FM-197: the browser-local preference; see `useResultDisplayChoices`.
     showZipButton: boolean;
     sorting: SortingState;
@@ -531,6 +538,10 @@ export function ResultsToolbar({
                                 onToggleShowIndexerSummary={() =>
                                     setShowIndexerSummary((current) => !current)
                                 }
+                                onToggleShowLanguages={() =>
+                                    setShowLanguages((current) => !current)
+                                }
+                                languagesConfigured={languagesConfigured}
                                 refineSurfaceShown={refineSurfaceShown}
                                 showCategoryColumn={showCategoryColumn}
                                 showCovers={showCovers}
@@ -538,6 +549,7 @@ export function ResultsToolbar({
                                 showDuplicateControls={showDuplicateControls}
                                 indexerSummaryAllowed={indexerSummaryAllowed}
                                 showIndexerSummary={showIndexerSummary}
+                                showLanguages={showLanguages}
                                 showZipButton={showZipButton}
                                 zipButtonAllowed={zipButtonAllowed}
                             />

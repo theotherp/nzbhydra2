@@ -103,7 +103,8 @@ Use these **only** when IntelliJ MCP tools are unavailable. Run from the project
   `-Dtest=<pattern>`.
 - `--java-phase` needs `--runtime local`. Against an already-running instance (`--runtime existing`) the runner cannot relaunch what it did not start, so it warns and runs the phase unsupervised; a restarting test will still end that
   instance.
-- Run native Java system tests with `python3 misc/run_systemtest.py`. It rebuilds the Linux native executable when core or shared code changes; `native-image` must be on `PATH`.
+- Run native Java system tests with `python3 misc/run_systemtest.py`. It rebuilds the Linux native executable when core or shared code changes, using `GRAALVM_HOME` or, if that is unset, the newest GraalVM installed with sdkman. Linking
+  needs a static zlib (`libz.a`, e.g. the `zlib-static` package on Arch-based systems).
 - Add `--gui-tests` to also run Playwright against the managed native processes, or add both `--gui-tests --skip-system-tests` for GUI tests only. Put optional Playwright arguments last using `--playwright-args`; override its
   five-minute default with `--gui-test-timeout <seconds>`.
 

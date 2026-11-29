@@ -23,7 +23,7 @@ import java.util.Optional;
 public class MainConfig {
 
 
-    private Integer configVersion = 27;
+    private Integer configVersion = 28;
 
     //Hosting settings
     @RestartRequired

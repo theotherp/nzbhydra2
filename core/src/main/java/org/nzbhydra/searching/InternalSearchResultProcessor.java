@@ -175,7 +175,9 @@ public class InternalSearchResultProcessor {
                     .downloadId(new DownloadIdentifier(item.getSearchResultId(), item.getSearchId()).toString())
                     .size(item.getSize())
                     .title(item.getTitle())
-                    .source(item.getSource().orElse(null));
+                .source(item.getSource().orElse(null))
+                .audioLanguages(LanguageNormalizer.normalize(item.getLanguages()))
+                .subtitleLanguages(LanguageNormalizer.normalize(item.getSubs()));
             builder = setSearchResultDateRelatedValues(builder, item);
             if (item.getAttributes().containsKey("season")) {
                 builder.season(item.getAttributes().get("season"));

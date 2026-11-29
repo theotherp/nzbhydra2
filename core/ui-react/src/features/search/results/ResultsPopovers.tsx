@@ -200,6 +200,7 @@ export function DisplayOptionsMenu({
     groupTorrentAndUsenet,
     hideDownloaded,
     highlightRecent,
+    languagesConfigured,
     markDownloadedGroups,
     onToggleCategoryColumn,
     onToggleCompactRows,
@@ -216,6 +217,7 @@ export function DisplayOptionsMenu({
     onToggleShowDuplicateControls,
     indexerSummaryAllowed,
     onToggleShowIndexerSummary,
+    onToggleShowLanguages,
     onToggleShowZipButton,
     refineSurfaceShown,
     showCategoryColumn,
@@ -223,6 +225,7 @@ export function DisplayOptionsMenu({
     showDetailsColumn,
     showDuplicateControls,
     showIndexerSummary,
+    showLanguages,
     showZipButton,
     zipButtonAllowed,
 }: {
@@ -254,6 +257,10 @@ export function DisplayOptionsMenu({
     // default here (owner asked for off, as with `showCovers`).
     hideDownloaded: boolean;
     highlightRecent: boolean;
+    // #1131: whether `searching.languagesToDisplay` holds any language. While
+    // it does not, "Show languages" says where to configure them, because the
+    // language filters only exist for configured languages.
+    languagesConfigured: boolean;
     // #1128: marks the head of a group holding a downloaded result. Always
     // offered: duplicate groups form whatever the grouping options say.
     markDownloadedGroups: boolean;
@@ -271,6 +278,7 @@ export function DisplayOptionsMenu({
     onToggleShowCovers: () => void;
     onToggleShowDuplicateControls: () => void;
     onToggleShowIndexerSummary: () => void;
+    onToggleShowLanguages: () => void;
     onToggleShowZipButton: () => void;
     // "Is the refine surface currently shown", resolved by the parent from
     // whichever per-viewport mechanism is live, so this entry's checked state
@@ -295,6 +303,8 @@ export function DisplayOptionsMenu({
     // FM-199: whether the per-indexer summary renders above the toolbar;
     // shown by default (owner, 2026-09-26).
     showIndexerSummary: boolean;
+    // #1131: the languages icon on each result and the language filters.
+    showLanguages: boolean;
     // FM-197: legacy's "Show button to download results as ZIP"
     // (`search-results-controller.js:171`), on by default there and here.
     showZipButton: boolean;
@@ -326,6 +336,7 @@ export function DisplayOptionsMenu({
     // qualifications that only mean something once one can.
     const entries: {
         checked: boolean;
+        hint?: string;
         label: string;
         onToggle: () => void;
         testId?: string;
@@ -395,6 +406,20 @@ export function DisplayOptionsMenu({
             testId: "display-option-mark-downloaded-groups",
             tooltip:
                 "Marks the first result of a group: a filled check if it was downloaded itself, an outlined one if another result in the group was",
+        },
+        {
+            checked: showLanguages,
+            // #1131: shown for as long as the option is on and nothing is
+            // configured, not once, so it cannot be dismissed and forgotten.
+            hint:
+                showLanguages && !languagesConfigured
+                    ? "Language filters appear once languages are configured in Config > Searching > Languages to display"
+                    : undefined,
+            label: "Show languages",
+            onToggle: onToggleShowLanguages,
+            testId: "display-option-show-languages",
+            tooltip:
+                "Shows an icon on results whose indexer provides audio or subtitle languages, listing them in its tooltip",
         },
         ...(zipButtonAllowed
             ? [
@@ -488,6 +513,7 @@ export function DisplayOptionsMenu({
                         {entries.map((entry) => (
                             <DisplayOption
                                 checked={entry.checked}
+                                hint={entry.hint}
                                 key={entry.label}
                                 label={entry.label}
                                 onToggle={entry.onToggle}
@@ -694,12 +720,16 @@ function PopoverHairline() {
 // radius.
 function DisplayOption({
     checked,
+    hint,
     label,
     onToggle,
     testId,
     tooltip,
 }: {
     checked: boolean;
+    // #1131: a line of help below the entry, for an option that needs
+    // configuring before it does all it can ("Show languages").
+    hint?: string;
     label: string;
     onToggle: () => void;
     // FM-198: `Hide downloaded results (N)`'s only stable handle, since its
@@ -750,11 +780,30 @@ function DisplayOption({
     // exact-matched), and the tooltip adds an `aria-describedby` /native
     // `title` rather than replacing the name the way Tooltip's default
     // `aria-label` fallback would.
-    return tooltip ? (
+    const described = tooltip ? (
         <Tooltip describeChild title={tooltip}>
             {option}
         </Tooltip>
     ) : (
         option
+    );
+    return hint ? (
+        <>
+            {described}
+            <Typography
+                color="text.secondary"
+                data-testid={testId ? `${testId}-hint` : undefined}
+                sx={{
+                    maxWidth: DISPLAY_MENU_MIN_WIDTH,
+                    pb: DISPLAY_MENU_ITEM_PADDING_Y,
+                    px: DISPLAY_MENU_ITEM_PADDING_X,
+                }}
+                variant="caption"
+            >
+                {hint}
+            </Typography>
+        </>
+    ) : (
+        described
     );
 }

@@ -1,4 +1,3 @@
-import {useQuery} from "@tanstack/react-query";
 import {
     Alert,
     Chip,
@@ -9,9 +8,12 @@ import {
     TableCell,
     TableHead,
     TableRow,
+    TableSortLabel,
     type Theme,
     Typography,
 } from "@mui/material";
+import {useQuery} from "@tanstack/react-query";
+import {useMemo, useState} from "react";
 
 import {
     getIndexerStatuses,
@@ -23,6 +25,12 @@ import {stackedCardTableSx} from "../../../components/table/stackedCardTableSx";
 import {TableScrollAffordance} from "../../../components/table/TableScrollAffordance";
 import {formatServerDateTime} from "../../../domain/date-time/dateTime";
 import {Loading} from "../shared/Loading";
+import {
+    type IndexerStatusColumn,
+    type IndexerStatusSort,
+    nextSort,
+    sortStatuses,
+} from "./indexerStatusSort";
 import {vipWarning} from "./vipWarning";
 
 type Props = {
@@ -86,6 +94,21 @@ function StatusTable({
     statuses: IndexerStatus[];
     timeZone: string | null;
 }) {
+    const [sort, setSort] = useState<IndexerStatusSort>(null);
+    const sorted = useMemo(
+        () => sortStatuses(statuses, sort, timeZone),
+        [statuses, sort, timeZone],
+    );
+    const header = (label: string, column: IndexerStatusColumn) => (
+        <SortableHeader
+            label={label}
+            column={column}
+            sort={sort}
+            onSort={(clicked) =>
+                setSort((current) => nextSort(current, clicked))
+            }
+        />
+    );
     return (
         <TableScrollAffordance scrollerTestId="indexer-statuses-scroller">
             <Table
@@ -107,23 +130,25 @@ function StatusTable({
                 ]}
             >
                 <caption>
-                    Indexer statuses sorted by state, then name. Configure an
-                    indexer to reenable it.
+                    {sort
+                        ? "Click a column header again to reverse the order, a third time to restore the default order."
+                        : "Indexers needing attention are listed first. Click a column header to sort by it."}{" "}
+                    Configure an indexer to reenable it.
                 </caption>
                 <TableHead>
                     <TableRow>
-                        <TableCell>Indexer</TableCell>
-                        <TableCell>State</TableCell>
-                        <TableCell>Disabled until</TableCell>
-                        <TableCell>Last error</TableCell>
-                        <TableCell>API hits</TableCell>
-                        <TableCell>Downloads</TableCell>
-                        <TableCell>Next hit allowed</TableCell>
-                        <TableCell>VIP expiry</TableCell>
+                        {header("Indexer", "indexer")}
+                        {header("State", "state")}
+                        {header("Disabled until", "disabledUntil")}
+                        {header("Last error", "lastError")}
+                        {header("API hits", "apiHits")}
+                        {header("Downloads", "downloadHits")}
+                        {header("Next hit allowed", "nextHit")}
+                        {header("VIP expiry", "vipExpiry")}
                     </TableRow>
                 </TableHead>
                 <TableBody>
-                    {statuses.map((status) => (
+                    {sorted.map((status) => (
                         <TableRow key={`${status.state}-${status.indexer}`}>
                             <TableCell data-label="Indexer">
                                 {status.indexer}
@@ -167,6 +192,31 @@ function StatusTable({
                 </TableBody>
             </Table>
         </TableScrollAffordance>
+    );
+}
+
+function SortableHeader({
+    label,
+    column,
+    sort,
+    onSort,
+}: {
+    label: string;
+    column: IndexerStatusColumn;
+    sort: IndexerStatusSort;
+    onSort(column: IndexerStatusColumn): void;
+}) {
+    const direction = sort?.column === column ? sort.direction : undefined;
+    return (
+        <TableCell sortDirection={direction ?? false}>
+            <TableSortLabel
+                active={direction !== undefined}
+                direction={direction ?? "asc"}
+                onClick={() => onSort(column)}
+            >
+                {label}
+            </TableSortLabel>
+        </TableCell>
     );
 }
 

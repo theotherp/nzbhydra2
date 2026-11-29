@@ -1,5 +1,6 @@
 import type {SearchResult} from "../../../api/search";
 import {resultQualityRating} from "./qualityBadge";
+import {matchesLanguageFilter} from "./resultLanguages";
 
 export type NumericRange = {min: string; max: string};
 
@@ -17,6 +18,10 @@ export type ResultFilters = {
     // FM-201: the quality column's range, on `resultQualityRating`.
     qualityRating: NumericRange;
     quickFilters: Record<string, boolean>;
+    // #1131: the configured languages a result must have at least one of;
+    // empty filters nothing.
+    audioLanguages: string[];
+    subtitleLanguages: string[];
 };
 
 /**
@@ -453,13 +458,15 @@ export function defaultFilters(
         quickFilters: Object.fromEntries(
             quickFilters.map((filter) => [quickFilterKey(filter), false]),
         ),
+        audioLanguages: [],
+        subtitleLanguages: [],
     };
 }
 
 /**
  * FM-181: how many of the refine surface's filter dimensions -- title,
  * categories, indexers, download types, size, age, grabs, quality rating
- * (FM-201), quick filters -- currently differ from `defaults`, the `defaultFilters(results,
+ * (FM-201), quick filters, audio and subtitle languages (#1131) -- currently differ from `defaults`, the `defaultFilters(results,
  * quickFilters)` of the same loaded results.
  *
  * The defaults are a parameter rather than recomputed here because every call
@@ -487,9 +494,15 @@ export function activeFilterCount(
 ): number {
     const changed = [
         filters.title !== defaults.title,
-        ...(["categories", "downloadTypes", "indexers"] as const).map(
-            (key) => !sameValues(filters[key], defaults[key]),
-        ),
+        ...(
+            [
+                "audioLanguages",
+                "categories",
+                "downloadTypes",
+                "indexers",
+                "subtitleLanguages",
+            ] as const
+        ).map((key) => !sameValues(filters[key], defaults[key])),
         ...(["age", "grabs", "qualityRating", "size"] as const).map(
             (key) =>
                 filters[key].min !== defaults[key].min ||
@@ -658,7 +671,15 @@ export function filterResults(
             // FM-201: like size and grabs, an unrated result passes only
             // while neither bound is set.
             inRange(resultQualityRating(result), filters.qualityRating) &&
-            matchesQuickFilters(result.title, selectedQuickFilters),
+            matchesQuickFilters(result.title, selectedQuickFilters) &&
+            matchesLanguageFilter(
+                result.audioLanguages,
+                filters.audioLanguages,
+            ) &&
+            matchesLanguageFilter(
+                result.subtitleLanguages,
+                filters.subtitleLanguages,
+            ),
     );
 }
 
@@ -1089,4 +1110,30 @@ export function blackHoleSlot(
             ? settings.saveTorrents || settings.sendMagnets
             : settings.saveNzbs;
     });
+}
+
+/**
+ * #1131: the filters with both language selections reduced to the languages
+ * the refine sidebar offers -- none while "Show languages" is off or nothing
+ * is configured, and without a language removed from the configuration -- so
+ * a selection nobody can see or clear never hides results. Returns `filters`
+ * itself when nothing had to be dropped.
+ */
+export function languageFiltersWithin(
+    filters: ResultFilters,
+    offered: string[],
+): ResultFilters {
+    const available = new Set(
+        offered.map((language) => language.toLocaleLowerCase()),
+    );
+    const keep = (selected: string[]) =>
+        selected.filter((language) =>
+            available.has(language.toLocaleLowerCase()),
+        );
+    const audioLanguages = keep(filters.audioLanguages);
+    const subtitleLanguages = keep(filters.subtitleLanguages);
+    return audioLanguages.length === filters.audioLanguages.length &&
+        subtitleLanguages.length === filters.subtitleLanguages.length
+        ? filters
+        : {...filters, audioLanguages, subtitleLanguages};
 }

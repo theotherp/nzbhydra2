@@ -379,8 +379,9 @@ public class SearchResultAcceptor {
         if (item.getLanguages().isEmpty()) {
             return true;
         }
-        //Kept if any of its languages is wanted, however many the indexer sent (#888)
-        if (item.getLanguages().stream().noneMatch(languagesToKeep::contains)) {
+        //Kept if any of its languages is wanted, however many the indexer sent (#888), regardless of whether the
+        //indexer sent a name or a code (#1131)
+        if (!LanguageNormalizer.anyMatches(item.getLanguages(), languagesToKeep)) {
             logger.debug(LoggingMarkers.RESULT_ACCEPTOR, "Found languages {} which are to be filtered", item.getLanguages());
             reasonsForRejection.add("Wrong language");
             return false;

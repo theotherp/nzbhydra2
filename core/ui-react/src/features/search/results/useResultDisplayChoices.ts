@@ -75,6 +75,11 @@ export function useResultDisplayChoices() {
     const [markDownloadedGroups, setMarkDownloadedGroups] = useState(
         () => choices.markDownloadedGroups ?? false,
     );
+    // #1131: the result's audio and subtitle languages as an icon with a
+    // tooltip, plus the refine sidebar's language filters. Off by default.
+    const [showLanguages, setShowLanguages] = useState(
+        () => choices.showLanguages ?? false,
+    );
     // FM-176: legacy's "Show duplicate display triggers"
     // (`search-results-controller.js:162,205`), off by default there and here.
     // With it off the duplicate expand control does not render, reserves no
@@ -189,6 +194,7 @@ export function useResultDisplayChoices() {
             showDetailsColumn,
             showDuplicateControls,
             showIndexerSummary,
+            showLanguages,
             showZipButton,
             sidebarCollapsed,
             sorting,
@@ -210,6 +216,7 @@ export function useResultDisplayChoices() {
         showDetailsColumn,
         showDuplicateControls,
         showIndexerSummary,
+        showLanguages,
         showZipButton,
         sidebarCollapsed,
         sorting,
@@ -243,6 +250,7 @@ export function useResultDisplayChoices() {
         setShowCovers,
         setShowDuplicateControls,
         setShowIndexerSummary,
+        setShowLanguages,
         setShowZipButton,
         setSidebarCollapsed,
         setSorting,
@@ -251,6 +259,7 @@ export function useResultDisplayChoices() {
         showDetailsColumn,
         showDuplicateControls,
         showIndexerSummary,
+        showLanguages,
         showZipButton,
         sidebarCollapsed,
         sorting,

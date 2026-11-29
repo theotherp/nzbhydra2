@@ -34,6 +34,7 @@ const baseSearching: Record<string, unknown> = {
     keepSearchResultsForDays: 3,
     language: "en",
     languagesToKeep: ["english"],
+    languagesToDisplay: [],
     loadAllCachedOnInternal: false,
     loadLimitInternal: 100,
     maxAge: 1000,

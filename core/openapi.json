@@ -8871,6 +8871,12 @@
                             "type": "string"
                         }
                     },
+                    "languagesToDisplay": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
                     "loadAllCachedOnInternal": {
                         "type": "boolean"
                     },
@@ -9336,6 +9342,18 @@
                         "format": "int32"
                     },
                     "qualityWarnings": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "audioLanguages": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "subtitleLanguages": {
                         "type": "array",
                         "items": {
                             "type": "string"
@@ -10521,6 +10539,12 @@
                     },
                     "showQualityIndicator": {
                         "type": "boolean"
+                    },
+                    "languagesToDisplay": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
                     }
                 }
             },

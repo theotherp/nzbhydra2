@@ -14,4 +14,6 @@
   <InstanceName>Radarr</InstanceName>
   <AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired>
   <AuthenticationMethod>Forms</AuthenticationMethod>
+    <AllowedHosts></AllowedHosts>
+    <TrustedNetworks></TrustedNetworks>
 </Config>

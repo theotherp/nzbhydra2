@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -165,12 +166,40 @@ def find_command(*names: str) -> str:
     raise RuntimeError(f"Unable to find {' or '.join(names)} on PATH")
 
 
+SDKMAN_JAVA_CANDIDATES = Path.home() / ".sdkman" / "candidates" / "java"
+
+
+def _version_key(name: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", name))
+
+
+def find_sdkman_graalvm(candidates_dir: Path = SDKMAN_JAVA_CANDIDATES) -> Path | None:
+    """The newest sdkman GraalVM ("25.2.4-graalce", "21.0.2-graal") that has native-image, or None."""
+    if not candidates_dir.is_dir():
+        return None
+    native_image = "native-image.cmd" if os.name == "nt" else "native-image"
+    homes = [
+        home for home in candidates_dir.iterdir()
+        if re.search(r"-graal(ce)?$", home.name) and (home / "bin" / native_image).exists()
+    ]
+    return max(homes, key=lambda home: _version_key(home.name), default=None)
+
+
 def get_graalvm_environment() -> dict[str, str]:
     graalvm_home = os.environ.get("GRAALVM_HOME")
     if not graalvm_home:
-        raise RuntimeError("GRAALVM_HOME environment variable is not set")
+        found = find_sdkman_graalvm()
+        if found is None:
+            raise RuntimeError(
+                "GRAALVM_HOME environment variable is not set and no GraalVM with native-image was found in "
+                f"{SDKMAN_JAVA_CANDIDATES}"
+            )
+        graalvm_home = str(found)
+        print(f"GRAALVM_HOME is not set, using {graalvm_home}")
 
     environment = os.environ.copy()
+    # buildCore.sh reads GRAALVM_HOME itself
+    environment["GRAALVM_HOME"] = graalvm_home
     environment["JAVA_HOME"] = graalvm_home
     environment["PATH"] = str(Path(graalvm_home) / "bin") + os.pathsep + environment.get("PATH", "")
     return environment

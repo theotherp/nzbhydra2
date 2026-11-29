@@ -1,6 +1,13 @@
 import {ThemeProvider} from "@mui/material/styles";
 import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
-import {cleanup, render, screen, waitFor, within} from "@testing-library/react";
+import {
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from "@testing-library/react";
 import {afterEach, describe, expect, it, vi} from "vitest";
 
 import {ApiTransport} from "../../../api/transport";
@@ -106,16 +113,12 @@ describe("IndexerStatusesPage", () => {
         expect(table).toHaveTextContent("Temporarily disabled by system");
         expect(table).toHaveTextContent("Disabled by system");
         expect(table).toHaveTextContent("Disabled by user");
-        expect(table.getElementsByTagName("tr")[2]).toHaveTextContent("4/5");
-        expect(table.getElementsByTagName("tr")[2]).toHaveTextContent("1/2");
-        expect(table.getElementsByTagName("tr")[3]).toHaveTextContent("0/3");
-        expect(table.getElementsByTagName("tr")[3]).toHaveTextContent("2/4");
-        expect(table.getElementsByTagName("tr")[2]).toHaveTextContent(
-            "Jan 3, 2025",
-        );
-        expect(table.getElementsByTagName("tr")[3]).toHaveTextContent(
-            "Jan 5, 2025",
-        );
+        expect(statusRow(table, "Bravo")).toHaveTextContent("4/5");
+        expect(statusRow(table, "Bravo")).toHaveTextContent("1/2");
+        expect(statusRow(table, "Charlie")).toHaveTextContent("0/3");
+        expect(statusRow(table, "Charlie")).toHaveTextContent("2/4");
+        expect(statusRow(table, "Bravo")).toHaveTextContent("Jan 3, 2025");
+        expect(statusRow(table, "Charlie")).toHaveTextContent("Jan 5, 2025");
         expect(
             within(statusRow(table, "Bravo")).getAllByRole("cell")[2],
         ).toHaveTextContent(/^Jan 2, 2025, 00:00$/);
@@ -127,6 +130,42 @@ describe("IndexerStatusesPage", () => {
         ).toBeEmptyDOMElement();
         expect(screen.getByRole("alert")).toHaveTextContent("malformed");
         expect(screen.getByLabelText("VIP access expired")).toBeVisible();
+    });
+
+    it("should sort by attention by default and by a column when its header is clicked", async () => {
+        renderPage(async () => ({
+            malformedCount: 0,
+            statuses: [
+                {indexer: "Alpha", state: "ENABLED"},
+                {indexer: "Bravo", state: "DISABLED_USER"},
+                {indexer: "Charlie", state: "DISABLED_SYSTEM"},
+            ],
+        }));
+        const table = await screen.findByRole("table", {
+            name: "Indexer statuses",
+        });
+        const order = () =>
+            within(table)
+                .getAllByRole("row")
+                .slice(1)
+                .map((row) => within(row).getAllByRole("cell")[0].textContent);
+        expect(order()).toEqual(["Charlie", "Alpha", "Bravo"]);
+
+        const indexerHeader = within(table).getByRole("button", {
+            name: "Indexer",
+        });
+        fireEvent.click(indexerHeader);
+        expect(order()).toEqual(["Alpha", "Bravo", "Charlie"]);
+        expect(
+            within(table).getByRole("columnheader", {name: "Indexer"}),
+        ).toHaveAttribute("aria-sort", "ascending");
+        fireEvent.click(indexerHeader);
+        expect(order()).toEqual(["Charlie", "Bravo", "Alpha"]);
+        fireEvent.click(indexerHeader);
+        expect(order()).toEqual(["Charlie", "Alpha", "Bravo"]);
+        expect(
+            within(table).getByRole("columnheader", {name: "Indexer"}),
+        ).not.toHaveAttribute("aria-sort");
     });
 
     it("should render raw and absent hit counts and API/download reset combinations", async () => {

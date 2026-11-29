@@ -37,10 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 public class InternalSearchResultProcessorTest {
 
@@ -132,6 +129,20 @@ public class InternalSearchResultProcessorTest {
                         tuple("2", "06-05-2026 07:08"),
                         tuple("3", null)
                 );
+    }
+
+    @Test
+    void shouldSendNormalizedAudioAndSubtitleLanguages() {
+        FileDownloadRepository repository = mock(FileDownloadRepository.class);
+        InternalSearchResultProcessor processor = createProcessor(new BaseConfig(), repository);
+        SearchResultItem item = item(1L);
+        item.setLanguages(List.of("en", "English (US)"));
+        item.setSubs(List.of("English (US)", "de", "fr-FR", "German"));
+
+        SearchResultWebTO result = processor.transformSearchResults(List.of(item)).get(0);
+
+        assertThat(result.getAudioLanguages()).containsExactly("English");
+        assertThat(result.getSubtitleLanguages()).containsExactly("English", "German", "French");
     }
 
     @Test
