@@ -13,6 +13,9 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 VM_NAME = "win11-ltsc"
+# The VM is a system domain. Plain virsh connects to qemu:///session unless LIBVIRT_DEFAULT_URI or
+# ~/.config/libvirt/libvirt.conf says otherwise, and there it cannot see the VM.
+LIBVIRT_URI = "qemu:///system"
 SSH_TARGET = "build@winbuild"
 REMOTE_ROOT = r"C:\Users\build\nzbhydra2"
 REMOTE_ARCHIVE = r"C:\Users\build\nzbhydra2-source.zip"
@@ -28,7 +31,7 @@ def run(
 
 
 def vm_is_running(vm_name: str) -> bool:
-    result = run(["virsh", "domstate", vm_name], capture_output=True)
+    result = run(["virsh", "-c", LIBVIRT_URI, "domstate", vm_name], capture_output=True)
     return result.stdout.strip() == "running"
 
 
@@ -164,7 +167,7 @@ def shut_down_vm(vm_name: str, ssh_target: str) -> None:
         return
     print(f"{vm_name} did not shut down when asked over SSH, pressing the ACPI power button", file=sys.stderr)
     try:
-        run(["virsh", "shutdown", vm_name])
+        run(["virsh", "-c", LIBVIRT_URI, "shutdown", vm_name])
     except subprocess.CalledProcessError as error:
         print(f"Warning: could not request shutdown of {vm_name}: {error}", file=sys.stderr)
         return
@@ -184,7 +187,7 @@ def main() -> None:
     started_vm = False
     try:
         if not vm_is_running(args.vm_name):
-            run(["virsh", "start", args.vm_name])
+            run(["virsh", "-c", LIBVIRT_URI, "start", args.vm_name])
             started_vm = True
         wait_for_ssh(args.ssh_target)
         sync_sources(args.ssh_target, project_root)

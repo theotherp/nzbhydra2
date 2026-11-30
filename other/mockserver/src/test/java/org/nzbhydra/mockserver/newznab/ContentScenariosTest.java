@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.nzbhydra.mockserver.newznab.ScenarioTestSupport.answer;
 import static org.nzbhydra.mockserver.newznab.ScenarioTestSupport.params;
 
-class ContentScenariosTest {
+class dContentScenariosTest {
 
     @Test
     void shouldReturnEpisodesWithSeasonAndEpisodeAttributes() throws Exception {
