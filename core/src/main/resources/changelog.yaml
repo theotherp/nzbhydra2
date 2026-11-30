@@ -2,6 +2,24 @@
 # These are for the user and should not be too technical and focus on what changes for them.
 # Released versions only. Do not add entries by hand: write them to changelog-unreleased.yaml,
 # misc/build_and_release.py moves them here when a release is built.
+-   version: "v9.4.0"
+    date: "2026-11-30"
+    final: true
+    changes:
+      -   type: "feature"
+          text: "New display option &quot;Mark groups with downloaded results&quot; marks the first result of a group if it or another result in the group was downloaded. See #1128"
+      -   type: "fix"
+          text: "API requests for later pages with &quot;indexers=&quot; continued the search of the indexer searched last instead of the requested one. See #1129"
+      -   type: "feature"
+          text: "Downloaders have an optional external URL which the downloader icon in the footer links to, e.g. when NZBHydra reaches the downloader via an internal docker host name. See #1126"
+      -   type: "fix"
+          text: "The notification about expiring indexer VIP access was sent every hour instead of once. To reset it, either remove the expiry date from the indexer(s) once and save and restore it, or delete the notification type in the notification config."
+      -   type: "feature"
+          text: "The indexer status page can be sorted by any column. By default indexers needing attention are listed first."
+      -   type: "feature"
+          text: "New display option &quot;Show languages&quot; shows and filters audio and subtitle languages provided by indexers. See #1131"
+      -   type: "note"
+          text: "&quot;Languages to keep&quot; now matches language codes like &quot;en&quot; as well as names."
 -   version: "v9.3.4"
     date: "2026-11-24"
     final: true

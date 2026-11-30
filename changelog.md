@@ -1,3 +1,21 @@
+### v9.4.0 (2026-11-30)
+
+**Feature** New display option &quot;Mark groups with downloaded results&quot; marks the first result of a group if it or another result in the group was downloaded. See <a href="https://github.com/theotherp/nzbhydra2/issues/1128">#1128</a>
+
+**Fix** API requests for later pages with &quot;indexers=&quot; continued the search of the indexer searched last instead of the requested one. See <a href="https://github.com/theotherp/nzbhydra2/issues/1129">#1129</a>
+
+**Feature** Downloaders have an optional external URL which the downloader icon in the footer links to, e.g. when NZBHydra reaches the downloader via an internal docker host name. See <a href="https://github.com/theotherp/nzbhydra2/issues/1126">#1126</a>
+
+**Fix** The notification about expiring indexer VIP access was sent every hour instead of once. To reset it, either remove the expiry date from the indexer(s) once and save and restore it, or delete the notification type in the notification config.
+
+**Feature** The indexer status page can be sorted by any column. By default indexers needing attention are listed first.
+
+**Feature** New display option &quot;Show languages&quot; shows and filters audio and subtitle languages provided by indexers. See <a href="https://github.com/theotherp/nzbhydra2/issues/1131">#1131</a>
+
+**Note** &quot;Languages to keep&quot; now matches language codes like &quot;en&quot; as well as names.
+
+
+
 ### v9.3.4 (2026-11-24)
 
 **Fix** The first category (Anime by default) was missing from an indexer&apos;s category selection.
