@@ -583,6 +583,52 @@ describe("SearchResults", () => {
         expect(downloadActionsResults.at(-1)).toBe(selectedResults);
     });
 
+    // #1124: the load order is the backend's order per "Load more" batch, so
+    // an unsorted list restarts at every batch. Clicking a header must only
+    // ever flip the direction, never remove the sort.
+    it("should keep merged batches sorted however often the age header is clicked", () => {
+        const now = Math.floor(Date.now() / 1000);
+        const result = (id: string, hoursOld: number) => ({
+            searchResultId: id,
+            title: `Result ${id}`,
+            indexer: "One",
+            category: "Books",
+            epoch: now - hoursOld * 3600,
+            age: `${hoursOld}h`,
+        });
+        renderResults(
+            <SearchResults
+                data={{
+                    ...response,
+                    numberOfAvailableResults: 4,
+                    searchResults: [
+                        // First batch, newest first.
+                        result("a", 4),
+                        result("b", 1800),
+                        // Second batch, newest first again.
+                        result("c", 5),
+                        result("d", 900),
+                    ],
+                }}
+            />,
+        );
+        const titles = () =>
+            screen
+                .getAllByTestId("search-result-title")
+                .map((cell) => cell.textContent?.match(/Result (\w)/)?.[1]);
+        const ageSort = screen.getByTestId("sort-epoch");
+        expect(ageSort).toHaveAttribute("data-sort-direction", "desc");
+        expect(titles()).toEqual(["a", "c", "d", "b"]);
+
+        fireEvent.click(ageSort);
+        expect(ageSort).toHaveAttribute("data-sort-direction", "asc");
+        expect(titles()).toEqual(["b", "d", "c", "a"]);
+
+        fireEvent.click(ageSort);
+        expect(ageSort).toHaveAttribute("data-sort-direction", "desc");
+        expect(titles()).toEqual(["a", "c", "d", "b"]);
+    });
+
     it("should render no inline column-header filter control beside a sortable header", () => {
         renderResults(
             <SearchResults

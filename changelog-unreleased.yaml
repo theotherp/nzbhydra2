@@ -10,3 +10,5 @@
 #
 # misc/build_and_release.py moves these entries into core/src/main/resources/changelog.yaml when
 # a release is built. Never add them to changelog.yaml by hand.
+-   type: "fix"
+    text: "Clicking a column header in the search results no longer removes the sort, which left results with more than one page loaded out of order. See #1124"

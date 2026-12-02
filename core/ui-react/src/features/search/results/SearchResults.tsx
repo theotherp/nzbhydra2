@@ -552,6 +552,11 @@ export function SearchResults({
         getCoreRowModel: getCoreRowModel(),
         getRowId: (result) => result.searchResultId,
         getSortedRowModel: getSortedRowModel(),
+        // #1124: a header click toggles between the two directions and never
+        // removes the sort. Unsorted, the rows keep their load order, which
+        // is the backend's order per "Load more" batch, so a sort that looked
+        // in effect restarted at every batch.
+        enableSortingRemoval: false,
         onSortingChange: setSorting,
         // FM-200: the hidden Category/Details columns; FM-201: the quality
         // column.
