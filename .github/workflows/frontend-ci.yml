@@ -49,7 +49,7 @@ jobs:
 
       - name: Publish test report
         if: always()
-        uses: ctrf-io/github-test-reporter@v1.3.2
+        uses: ctrf-io/github-test-reporter@v1.4.0
           # Only reports; the test steps fail the job themselves. A GitHub API error while fetching previous
           # results must not fail the build.
         continue-on-error: true
