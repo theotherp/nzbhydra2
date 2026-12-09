@@ -4,6 +4,7 @@ import org.nzbhydra.searching.db.SearchResultEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.NativeQuery;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
@@ -13,9 +14,15 @@ public interface IndexerSearchResultOccurrenceRepository extends JpaRepository<I
 
     List<IndexerSearchResultOccurrenceEntity> findBySearchResultOrderByIndexerSearchSearchEntityTimeDesc(SearchResultEntity searchResult);
 
-    List<IndexerSearchResultOccurrenceEntity> findBySearchResultAndIndexerSearchSearchEntityId(SearchResultEntity searchResult, int searchId);
+    // Explicit inner joins: the derived queries used a left outer join on indexerSearch, which made H2 scan the whole
+    // occurrence table instead of starting from the indexed INDEXERSEARCH.SEARCH_ENTITY_ID (see #1133).
+    @Query("select o from IndexerSearchResultOccurrenceEntity o join o.indexerSearch s " +
+           "where o.searchResult = :searchResult and s.searchEntity.id = :searchId")
+    List<IndexerSearchResultOccurrenceEntity> findBySearchResultAndIndexerSearchSearchEntityId(@Param("searchResult") SearchResultEntity searchResult, @Param("searchId") int searchId);
 
-    Collection<IndexerSearchResultOccurrenceEntity> findByIndexerSearchSearchEntityId(int searchId);
+    @Query("select o from IndexerSearchResultOccurrenceEntity o join fetch o.indexerSearch s join fetch o.searchResult " +
+           "where s.searchEntity.id = :searchId")
+    Collection<IndexerSearchResultOccurrenceEntity> findByIndexerSearchSearchEntityId(@Param("searchId") int searchId);
 
     // H2 MERGE is atomic, unlike a preceding existence check followed by an insert. Only inserts take a sequence value;
     // the short form (MERGE ... KEY ... VALUES) would take one for every call and rewrite the ID of existing rows.

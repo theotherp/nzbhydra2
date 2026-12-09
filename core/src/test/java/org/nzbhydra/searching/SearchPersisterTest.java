@@ -139,11 +139,15 @@ class SearchPersisterTest {
 
         verify(indexerSearchRepositoryMock).save(any(IndexerSearchEntity.class));
         verify(indexerSearchResultPersistorMock).persistSearchResultOccurrences(indexerSearchCacheEntry.getIndexerSearchEntity(), indexerSearchResult.getSearchResultIds());
-        verify(searchResultRepositoryMock).saveAll(indexerSearchResult.getSearchResultEntities());
+        int indexerSearchEntityId = indexerSearchCacheEntry.getIndexerSearchEntity().getId();
+        verify(searchResultRepositoryMock).setIndexerSearchEntityIdWhereMissing(indexerSearchResult.getSearchResultIds(), indexerSearchEntityId);
+        assertThat(indexerSearchResult.getSearchResultEntities()).extracting(SearchResultEntity::getIndexerSearchEntityId).containsOnly(indexerSearchEntityId);
+        //The results were saved before. Saving them again would merge every one of them
+        verify(searchResultRepositoryMock, never()).saveAll(any());
     }
 
     @Test
-    void shouldOnlySaveTheSearchResultEntitiesWhenHistoryIsNotKept() {
+    void shouldNotWriteAnythingWhenHistoryIsNotKept() {
         configWithKeepHistory(false);
         IndexerSearchCacheEntry indexerSearchCacheEntry = new IndexerSearchCacheEntry(indexer1);
         IndexerSearchResult indexerSearchResult = indexerSearchResultWithOneEntity();
@@ -153,7 +157,8 @@ class SearchPersisterTest {
 
         verify(indexerSearchRepositoryMock, never()).save(any(IndexerSearchEntity.class));
         verify(indexerSearchResultPersistorMock, never()).persistSearchResultOccurrences(any(), any());
-        verify(searchResultRepositoryMock).saveAll(indexerSearchResult.getSearchResultEntities());
+        //The results themselves were already saved by IndexerSearchResultPersistor
+        verifyNoInteractions(searchResultRepositoryMock);
     }
 
     @Test
@@ -170,14 +175,15 @@ class SearchPersisterTest {
         //Nothing new -> nothing is written again
         searchPersister.persistNewIndexerSearchResults(searchCacheEntry);
         verify(indexerSearchRepositoryMock, times(1)).save(any(IndexerSearchEntity.class));
-        verify(searchResultRepositoryMock, times(1)).saveAll(any());
+        verify(searchResultRepositoryMock, times(1)).setIndexerSearchEntityIdWhereMissing(any(), anyInt());
 
         //A new page -> only that one is written
         IndexerSearchResult secondPage = indexerSearchResultWithOneEntity();
         indexerSearchCacheEntry.addIndexerSearchResult(secondPage);
         searchPersister.persistNewIndexerSearchResults(searchCacheEntry);
         verify(indexerSearchRepositoryMock, times(2)).save(any(IndexerSearchEntity.class));
-        verify(searchResultRepositoryMock).saveAll(secondPage.getSearchResultEntities());
+        verify(searchResultRepositoryMock).setIndexerSearchEntityIdWhereMissing(eq(secondPage.getSearchResultIds()), anyInt());
+        verify(searchResultRepositoryMock, times(2)).setIndexerSearchEntityIdWhereMissing(any(), anyInt());
     }
 
 }

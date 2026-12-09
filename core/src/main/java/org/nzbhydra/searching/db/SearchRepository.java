@@ -21,5 +21,4 @@ public interface SearchRepository extends JpaRepository<SearchEntity, Integer> {
     @Query("select t from SearchEntity t where t.source = 'INTERNAL' order by t.source, t.time desc")
     List<SearchEntity> findForUserSearchHistory(Pageable pageable);
 
-    List<SearchEntity> findAllByTitle(String title);
 }

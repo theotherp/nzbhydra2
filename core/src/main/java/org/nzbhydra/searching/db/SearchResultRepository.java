@@ -34,6 +34,5 @@ public interface SearchResultRepository extends JpaRepository<SearchResultEntity
 
     Set<SearchResultEntity> findAllByTitleLikeIgnoreCase(String title);
 
-    Set<SearchResultEntity> findAllByTitleLike(String title);
 
 }

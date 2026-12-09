@@ -125,7 +125,6 @@ public class SearcherUnitTest {
         when(searchRequestMock.getCategory()).thenReturn(category);
         when(searchRequestMock.getInternalData()).thenReturn(new InternalData());
         when(indexerPicker.pickIndexers(any())).thenReturn(pickingResultMock);
-        when(indexerSearchRepository.findByIndexerEntityAndSearchEntity(any(), any())).thenReturn(indexerSearchEntityMock);
 
         when(pickingResultMock.getSelectedIndexers()).thenReturn(Arrays.asList(indexer1));
         //By default every item forms its own duplicate group
@@ -818,7 +817,7 @@ public class SearcherUnitTest {
     // ------------------------------------------------------------------------------------------------
 
     @Test
-    void shouldNotPersistHistoryWhenKeepHistoryIsFalseButStillSaveSearchResultEntities() throws Exception {
+    void shouldNotPersistHistoryWhenKeepHistoryIsFalse() throws Exception {
         configWith(false);
         when(indexer1.search(any(), anyInt(), anyInt())).thenReturn(mockIndexerSearchResult(0, 3, false, 3, indexer1));
 
@@ -827,8 +826,9 @@ public class SearcherUnitTest {
         verify(searchRepositoryMock, never()).save(any(SearchEntity.class));
         verify(indexerSearchRepository, never()).save(any(IndexerSearchEntity.class));
         verify(indexerSearchResultPersistor, never()).persistSearchResultOccurrences(any(), any());
-        //Documents current behaviour: search result entities are saved regardless of the keepHistory setting
-        verify(searchResultRepositoryMock, atLeastOnce()).saveAll(any());
+        //The search result entities are saved by the indexer (IndexerSearchResultPersistor) regardless of the keepHistory
+        //setting. Saving them here again would only merge every one of them
+        verify(searchResultRepositoryMock, never()).saveAll(any());
     }
 
     @Test

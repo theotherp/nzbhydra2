@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -105,22 +106,25 @@ public class SearchPersister {
             entity.setErrorMessage(indexerSearchResult.getErrorMessage());
             indexerSearchCacheEntry.setIndexerSearchEntity(entity);
         }
+        if (!configProvider.getBaseConfig().getMain().isKeepHistory()) {
+            //The results themselves were already saved by IndexerSearchResultPersistor
+            return;
+        }
         final IndexerSearchEntity finalEntity = entity;
         transactionTemplate.executeWithoutResult(status -> {
-            IndexerSearchEntity savedEntity = finalEntity;
-            if (configProvider.getBaseConfig().getMain().isKeepHistory()) {
-                savedEntity = indexerSearchRepository.save(finalEntity);
-                for (SearchResultEntity x : indexerSearchResult.getSearchResultEntities()) {
-                    if (x.getIndexerSearchEntityId() == null) {
-                        x.setIndexerSearchEntityId(savedEntity.getId());
-                    }
+            IndexerSearchEntity savedEntity = indexerSearchRepository.save(finalEntity);
+            for (SearchResultEntity x : indexerSearchResult.getSearchResultEntities()) {
+                if (x.getIndexerSearchEntityId() == null) {
+                    x.setIndexerSearchEntityId(savedEntity.getId());
                 }
-                if (!indexerSearchResult.getExistingSearchResultIds().isEmpty()) {
-                    searchResultRepository.setIndexerSearchEntityIdWhereMissing(indexerSearchResult.getExistingSearchResultIds(), savedEntity.getId());
-                }
-                indexerSearchResultPersistor.persistSearchResultOccurrences(savedEntity, indexerSearchResult.getSearchResultIds());
             }
-            searchResultRepository.saveAll(indexerSearchResult.getSearchResultEntities());
+            //One update for new and existing results. Saving the detached new entities again instead would merge them,
+            //which costs a select and an update per result.
+            Set<Long> searchResultIds = indexerSearchResult.getSearchResultIds();
+            if (!searchResultIds.isEmpty()) {
+                searchResultRepository.setIndexerSearchEntityIdWhereMissing(searchResultIds, savedEntity.getId());
+            }
+            indexerSearchResultPersistor.persistSearchResultOccurrences(savedEntity, searchResultIds);
             indexerSearchCacheEntry.setIndexerSearchEntity(savedEntity);
         });
     }
