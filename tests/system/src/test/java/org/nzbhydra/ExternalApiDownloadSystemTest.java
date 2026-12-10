@@ -95,7 +95,9 @@ public class ExternalApiDownloadSystemTest {
     }
 
     private NewznabXmlItem searchFirstResult() {
-        HydraResponse response = hydraClient.get("/api", "apikey=apikey", "t=search", "q=oneresult");
+        //Every mock indexer returns its own result dated at the time of the request and the newest one comes first, so
+        //searching more than one indexer would make the first result depend on which indexer answered last
+        HydraResponse response = hydraClient.get("/api", "apikey=apikey", "t=search", "q=oneresult", "indexers=Mock1");
         NewznabXmlRoot root = Jackson.getUnmarshal(response.body());
         return root.getRssChannel().getItems().get(0);
     }

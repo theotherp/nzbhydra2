@@ -10,6 +10,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestTemplate;
 
 import java.net.URI;
@@ -50,5 +51,14 @@ class TvMazeHandlerTest {
         assertThatThrownBy(() -> testee.getInfos("EXAMPLE.S02E04.", MediaIdType.TVTITLE))
                 .isInstanceOf(InfoNotFoundException.class)
                 .hasMessageContaining("EXAMPLE.S02E04.");
+    }
+
+    @Test
+    void shouldSearchTitleUsingConfiguredBaseUrl() throws Exception {
+        ReflectionTestUtils.setField(testee, "tvMazeApiBaseUrl", "http://mockserver:5080/tvmaze");
+        when(restTemplate.exchange(eq(URI.create("http://mockserver:5080/tvmaze/search/shows?q=Lost")), eq(HttpMethod.GET), isNull(), anyParameterizedTypeReference()))
+            .thenReturn(new ResponseEntity<>(Collections.emptyList(), HttpStatus.OK));
+
+        assertThat(testee.search("Lost")).isEmpty();
     }
 }

@@ -621,6 +621,7 @@ def start_local_services(
             f"-Dnzbhydra.blockedVersionsUrl=http://127.0.0.1:{MOCKSERVER_PORT}/blockedVersions.json",
             f"-Dnzbhydra.tmdb.apiBaseUrl=http://127.0.0.1:{MOCKSERVER_PORT}/3",
             "-Dnzbhydra.tmdb.apikey=system-test-tmdb-api-key",
+            f"-Dnzbhydra.tvmaze.apiBaseUrl=http://127.0.0.1:{MOCKSERVER_PORT}/tvmaze",
             "-jar",
             str(core_jar),
             "directstart",
