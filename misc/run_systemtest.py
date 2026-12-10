@@ -56,6 +56,7 @@ CORE_ENVIRONMENT = {
     "NZBHYDRA_NEWSURL": f"http://127.0.0.1:{MOCKSERVER_PORT}/static/news.json",
     "NZBHYDRA_TMDB_APIBASEURL": f"http://127.0.0.1:{MOCKSERVER_PORT}/3",
     "NZBHYDRA_TMDB_APIKEY": "system-test-tmdb-api-key",
+    "NZBHYDRA_TVMAZE_APIBASEURL": f"http://127.0.0.1:{MOCKSERVER_PORT}/tvmaze",
 }
 REGULAR_BUILD_MODULES = (
     "org.nzbhydra:nzbhydra2,org.nzbhydra:core,org.nzbhydra:shared,org.nzbhydra:mapping,"

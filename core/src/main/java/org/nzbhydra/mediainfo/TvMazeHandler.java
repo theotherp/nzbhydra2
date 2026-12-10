@@ -7,6 +7,7 @@ import org.nzbhydra.springnative.ReflectionMarker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +29,10 @@ public class TvMazeHandler {
     @Autowired
     protected RestTemplate restTemplate;
 
+    //The system tests point this to the mockserver so that they don't depend on TVMaze being reachable
+    @Value("${nzbhydra.tvmaze.apiBaseUrl:https://api.tvmaze.com}")
+    protected String tvMazeApiBaseUrl = "https://api.tvmaze.com";
+
 
     TvMazeSearchResult getInfos(String id, MediaIdType idType) throws InfoProviderException {
         if (idType == MediaIdType.TVTITLE) {
@@ -35,7 +40,7 @@ public class TvMazeHandler {
         }
         logger.info("Searching TVMaze for show with {} {}", idType, id);
 
-        UriComponentsBuilder builder = UriComponentsBuilder.fromUriString("https://api.tvmaze.com/");
+        UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(tvMazeApiBaseUrl);
         builder = switch (idType) {
             case TVRAGE -> builder.pathSegment("lookup", "shows").queryParam("tvrage", id);
             case TVDB -> builder.pathSegment("lookup", "shows").queryParam("thetvdb", id);
@@ -88,7 +93,7 @@ public class TvMazeHandler {
     }
 
     private List<TvmazeShowSearch> searchByTitle(String title) throws InfoProviderException {
-        UriComponentsBuilder builder = UriComponentsBuilder.fromUriString("https://api.tvmaze.com/search/shows").queryParam("q", title);
+        UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(tvMazeApiBaseUrl).pathSegment("search", "shows").queryParam("q", title);
         ParameterizedTypeReference<List<TvmazeShowSearch>> typeRef = new ParameterizedTypeReference<>() {
         };
         ResponseEntity<List<TvmazeShowSearch>> lookupResponse = restTemplate.exchange(builder.build().encode().toUri(), HttpMethod.GET, null, typeRef);
