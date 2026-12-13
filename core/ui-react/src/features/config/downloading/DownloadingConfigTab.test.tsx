@@ -413,7 +413,7 @@ describe("Downloading config tab per-type fields", () => {
         ).toBeNull();
     });
 
-    it("shows only Torbox's three fields", async () => {
+    it("shows only Torbox's four fields", async () => {
         renderDownloading({fetchMock: checkOk()});
         await addFromPreset("TORBOX");
 
@@ -427,11 +427,15 @@ describe("Downloading config tab per-type fields", () => {
                 "config-input-downloading-downloaderDraft-apiKey",
             ),
         ).toBeVisible();
+        expect(
+            screen.getByTestId(
+                "config-input-downloading-downloaderDraft-defaultCategory",
+            ),
+        ).toBeVisible();
         for (const field of [
             "name",
             "url",
             "externalUrl",
-            "defaultCategory",
             "nzbAddingType",
             "addPaused",
         ]) {

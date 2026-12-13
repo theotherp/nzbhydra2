@@ -8,6 +8,7 @@ import org.nzbhydra.config.HistoryUserInfoType;
 import org.nzbhydra.config.MainConfig;
 import org.nzbhydra.config.downloading.DownloadType;
 import org.nzbhydra.downloading.DownloadIdentifier;
+import org.nzbhydra.downloading.LinkAddTracker;
 import org.nzbhydra.logging.LoggingMarkers;
 import org.nzbhydra.searching.db.SearchResultEntity;
 import org.nzbhydra.web.SessionStorage;
@@ -32,6 +33,14 @@ public class DownloadUrlBuilder {
     private List<DownloadUrlBuilderStrategy> downloadUrlBuilderStrategies = new ArrayList<>();
 
     public DownloadLink getDownloadLinkForSendingToDownloader(SearchResultEntity searchResult, boolean internal) {
+        return getDownloadLinkForSendingToDownloader(searchResult, internal, null);
+    }
+
+    /**
+     * @param linkAddToken Added to a link to Hydra itself so the downloader's fetch can be connected to the add, see
+     *                     {@link LinkAddTracker}. Not added to links to the indexer. May be null.
+     */
+    public DownloadLink getDownloadLinkForSendingToDownloader(SearchResultEntity searchResult, boolean internal, String linkAddToken) {
         Optional<DownloadLink> specialUrl = downloadUrlBuilderStrategies
                 .stream().map(x -> x.getDownloadLinkForSendingToDownloader(searchResult, internal, searchResult.getDownloadType()))
                 .flatMap(Optional::stream).findFirst();
@@ -46,6 +55,9 @@ public class DownloadUrlBuilder {
         } else {
             builder = urlCalculator.getRequestBasedUriBuilder();
             log.debug(LoggingMarkers.URL_CALCULATION, "Using URL calculated from request: {}", builder.toUriString());
+        }
+        if (linkAddToken != null && !internal) {
+            builder.queryParam(LinkAddTracker.TOKEN_PARAMETER, linkAddToken);
         }
         return new DownloadLink(getDownloadLink(new DownloadIdentifier(searchResult.getHash(), searchResult.getDownloadSearchId()), internal, searchResult.getDownloadType(), builder), true);
     }

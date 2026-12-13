@@ -64,7 +64,9 @@ public class NzbGet extends Downloader {
         NZBGET_STATUS_TO_HYDRA_STATUS.put("FAILURE/HEALTH", FileDownloadStatus.CONTENT_DOWNLOAD_ERROR);
         NZBGET_STATUS_TO_HYDRA_STATUS.put("FAILURE/BAD", FileDownloadStatus.CONTENT_DOWNLOAD_ERROR);
 
+        //URL history statuses: the link was fetched but was no valid NZB, or it could not be fetched
         NZBGET_STATUS_TO_HYDRA_STATUS.put("FAILURE/SCAN", FileDownloadStatus.NZB_ADD_REJECTED);
+        NZBGET_STATUS_TO_HYDRA_STATUS.put("FAILURE/FETCH", FileDownloadStatus.NZB_ADD_ERROR);
 
     }
 
@@ -278,7 +280,8 @@ public class NzbGet extends Downloader {
         ArrayList<LinkedHashMap<String, Object>> history = callNzbget("history", new Object[]{true});
         List<DownloaderEntry> historyEntries = new ArrayList<>();
         for (LinkedHashMap<String, Object> map : history) {
-            if (!map.get("Kind").equals("NZB") && !map.get("Kind").equals("DUP")) {
+            //A link that NZBGet could not turn into an NZB stays in the history as a URL entry
+            if (!map.get("Kind").equals("NZB") && !map.get("Kind").equals("DUP") && !map.get("Kind").equals("URL")) {
                 continue;
             }
             DownloaderEntry historyEntry = getBasicDownloaderEntry(map);

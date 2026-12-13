@@ -10,6 +10,7 @@ import org.nzbhydra.downloading.DownloadIdentifier;
 import org.nzbhydra.downloading.FileHandler;
 import org.nzbhydra.downloading.FileZipResponse;
 import org.nzbhydra.downloading.InvalidSearchResultIdException;
+import org.nzbhydra.downloading.LinkAddTracker;
 import org.nzbhydra.downloading.SaveOrSendResultsResponse;
 import org.nzbhydra.indexers.NfoResult;
 import org.nzbhydra.indexers.exceptions.IndexerAccessException;
@@ -124,7 +125,7 @@ public class NzbHandlingWeb {
      */
     @PublicEndpoint(reason = "NZB download links handed to external tools; checks the API key itself")
     @RequestMapping(value = "/getnzb/api/{guid}", produces = "application/x-nzb")
-    public ResponseEntity<?> downloadNzbWithApikey(@PathVariable("guid") String guid, @RequestParam(required = false) String apikey) {
+    public ResponseEntity<?> downloadNzbWithApikey(@PathVariable("guid") String guid, @RequestParam(required = false) String apikey, @RequestParam(name = LinkAddTracker.TOKEN_PARAMETER, required = false) String linkAddToken) {
         logger.debug("downloadNzbWithApikey guid: {}", guid);
 
         BaseConfig baseConfig = configProvider.getBaseConfig();
@@ -134,7 +135,7 @@ public class NzbHandlingWeb {
         }
 
         try {
-            return fileHandler.getFileByGuid(guid, SearchSource.API).getAsResponseEntity();
+            return fileHandler.getFileByGuid(guid, SearchSource.API, linkAddToken).getAsResponseEntity();
         } catch (InvalidSearchResultIdException e) {
             //Should be RssError but causes an exception in ServletInvocableHandlerMethod.invokeAndHandle()
             return ResponseEntity.ok().contentType(MediaType.APPLICATION_XML).body("<error code=\"300\" description=\"Invalid or outdated search result ID\"/>");

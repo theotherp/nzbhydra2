@@ -240,8 +240,10 @@ export function visibleDownloaderFields(
     } else if (type === "NZBGET") {
         fields.push("username", "password");
     }
+    // Torbox's tags are offered as its categories (#1134).
+    fields.push("defaultCategory");
     if (type !== "TORBOX") {
-        fields.push("defaultCategory", "nzbAddingType", "addPaused");
+        fields.push("nzbAddingType", "addPaused");
     }
     fields.push("iconCssClass");
     return fields;

@@ -62,6 +62,8 @@ public class DownloaderTest {
 
         when(downloadEntityMock.getSearchResult()).thenReturn(searchResultEntityMock);
         when(downloadEntityMock.getStatus()).thenReturn(FileDownloadStatus.REQUESTED);
+        //Every stored download has a time
+        when(downloadEntityMock.getTime()).thenReturn(java.time.Instant.now());
     }
 
     @Test
@@ -86,6 +88,22 @@ public class DownloaderTest {
         testee.checkForStatusUpdates(Collections.emptyList(), StatusCheckType.HISTORY);
 
         verify(testee, never()).getHistory(any());
+    }
+
+    /**
+     * sabnzbd stores whole seconds, so a link that failed right away is reported as completed before its download.
+     */
+    @Test
+    void shouldRequestHistoryEntriesSomewhatOlderThanTheEarliestDownload() throws Exception {
+        java.time.Instant downloadTime = java.time.Instant.parse("2026-12-13T17:51:05.940Z");
+        FileDownloadEntity download = new FileDownloadEntity();
+        download.setTime(downloadTime);
+        when(testee.getHistory(any())).thenReturn(Collections.emptyList());
+
+        testee.checkForStatusUpdates(Collections.singletonList(download), StatusCheckType.HISTORY);
+
+        verify(testee).getHistory(downloadTime.minus(Downloader.HISTORY_TIME_TOLERANCE));
+        assertThat(java.time.Instant.parse("2026-12-13T17:51:05Z")).isAfter(downloadTime.minus(Downloader.HISTORY_TIME_TOLERANCE));
     }
 
     @Test

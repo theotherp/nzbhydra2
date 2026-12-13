@@ -1,5 +1,7 @@
 package org.nzbhydra.downloading.downloaders.torbox;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import okhttp3.OkHttpClient;
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +31,10 @@ class TorboxDispatchTest {
     private final AtomicReference<String> requestPath = new AtomicReference<>();
     private final AtomicReference<String> requestBody = new AtomicReference<>();
     private final AtomicReference<String> requestUserAgent = new AtomicReference<>();
+    private final AtomicReference<String> editPath = new AtomicReference<>();
+    private final AtomicReference<String> editMethod = new AtomicReference<>();
+    private final AtomicReference<String> editBody = new AtomicReference<>();
+    private final AtomicReference<String> editResponse = new AtomicReference<>("{\"success\":true,\"error\":null,\"detail\":\"Updated\",\"data\":null}");
 
     @BeforeEach
     void setUp() throws IOException {
@@ -52,6 +58,18 @@ class TorboxDispatchTest {
             exchange.getResponseBody().write(response);
             exchange.close();
         });
+        HttpHandler editHandler = exchange -> {
+            editPath.set(exchange.getRequestURI().getPath());
+            editMethod.set(exchange.getRequestMethod());
+            editBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respond(exchange, editResponse.get());
+        };
+        server.createContext("/configured/torrents/edittorrent", editHandler);
+        server.createContext("/configured/usenet/editusenetdownload", editHandler);
+        server.createContext("/configured/tags/mytags", exchange -> respond(exchange,
+            "{\"success\":true,\"error\":null,\"detail\":\"Tags retrieved successfully.\",\"data\":{"
+            + "\"tv\":{\"id\":2,\"display_name\":\"TV\",\"usenet_ids\":[1],\"num_downloads\":1,\"total_size\":10},"
+            + "\"movies\":{\"id\":1,\"display_name\":\"Movies\",\"torrent_ids\":[],\"num_downloads\":0,\"total_size\":0}}}"));
         server.start();
     }
 
@@ -60,8 +78,16 @@ class TorboxDispatchTest {
         server.stop(0);
     }
 
+    private static void respond(HttpExchange exchange, String body) throws IOException {
+        byte[] response = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(200, response.length);
+        exchange.getResponseBody().write(response);
+        exchange.close();
+    }
+
     @Test
-    void shouldUseConfiguredUrlAndSendTitleAndCategory() throws Exception {
+    void shouldUseConfiguredUrlAndSendTitle() throws Exception {
         Torbox torbox = newTorbox();
         torbox.initialize(DownloaderConfig.builder()
                 .apiKey("test-key")
@@ -72,8 +98,56 @@ class TorboxDispatchTest {
 
         assertThat(downloadId).isEqualTo("abc");
         assertThat(requestPath.get()).isEqualTo("/configured/torrents/createtorrent");
-        assertThat(requestBody.get()).contains("name=\"name\"", "Torrent title", "name=\"category\"", "movies", "torrent-content");
+        assertThat(requestBody.get()).contains("name=\"name\"", "Torrent title", "torrent-content").doesNotContain("name=\"category\"");
         assertThat(requestUserAgent.get()).isEqualTo("NZBHydra2");
+    }
+
+    @Test
+    void shouldAssignCategoryAsTagToTorrent() throws Exception {
+        Torbox torbox = newConfiguredTorbox();
+
+        torbox.addContent("torrent-content".getBytes(StandardCharsets.UTF_8), "Torrent title", DownloadType.TORRENT, "Movies");
+
+        assertThat(editPath.get()).isEqualTo("/configured/torrents/edittorrent");
+        assertThat(editMethod.get()).isEqualTo("PUT");
+        assertThat(editBody.get()).isEqualTo("{\"torrent_id\":123,\"name\":\"Torrent title\",\"tags\":[\"Movies\"]}");
+    }
+
+    @Test
+    void shouldAssignCategoryAsTagToUsenetDownload() throws Exception {
+        Torbox torbox = newConfiguredTorbox();
+
+        torbox.addContent("nzb-content".getBytes(StandardCharsets.UTF_8), "Nzb title", DownloadType.NZB, "TV");
+
+        assertThat(editPath.get()).isEqualTo("/configured/usenet/editusenetdownload");
+        assertThat(editBody.get()).isEqualTo("{\"usenet_download_id\":456,\"name\":\"Nzb title\",\"tags\":[\"TV\"]}");
+    }
+
+    @Test
+    void shouldNotEditDownloadWithoutCategory() throws Exception {
+        Torbox torbox = newConfiguredTorbox();
+
+        torbox.addContent("nzb-content".getBytes(StandardCharsets.UTF_8), "Nzb title", DownloadType.NZB, null);
+
+        assertThat(editPath.get()).isNull();
+    }
+
+    @Test
+    void shouldStillReturnDownloadIdWhenTaggingFails() throws Exception {
+        editResponse.set("{\"success\":false,\"error\":\"ITEM_NOT_FOUND\",\"detail\":\"Not found\",\"data\":null}");
+        Torbox torbox = newConfiguredTorbox();
+
+        String downloadId = torbox.addContent("nzb-content".getBytes(StandardCharsets.UTF_8), "Nzb title", DownloadType.NZB, "TV");
+
+        assertThat(downloadId).isEqualTo("456");
+        assertThat(editPath.get()).isEqualTo("/configured/usenet/editusenetdownload");
+    }
+
+    @Test
+    void shouldOfferTagsAsCategories() throws Exception {
+        Torbox torbox = newConfiguredTorbox();
+
+        assertThat(torbox.getCategories()).containsExactly("Movies", "TV");
     }
 
     @Test

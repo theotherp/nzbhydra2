@@ -20,6 +20,8 @@ import org.nzbhydra.downloading.downloaders.Downloader;
 import org.nzbhydra.downloading.downloaders.DownloaderEntry;
 import org.nzbhydra.downloading.downloaders.DownloaderStatus;
 import org.nzbhydra.downloading.downloaders.torbox.mapping.AddUDlResponse;
+import org.nzbhydra.downloading.downloaders.torbox.mapping.EditDownloadResponse;
+import org.nzbhydra.downloading.downloaders.torbox.mapping.TagsResponse;
 import org.nzbhydra.downloading.downloaders.torbox.mapping.TorboxAddUdlData;
 import org.nzbhydra.downloading.downloaders.torbox.mapping.TorboxDownload;
 import org.nzbhydra.downloading.downloaders.torbox.mapping.UsenetListResponse;
@@ -32,6 +34,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -46,7 +49,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Slf4j
@@ -107,9 +112,31 @@ public class Torbox extends Downloader {
         return new Request.Builder().url(uriComponentsBuilder.toUriString()).header("Authorization", "Bearer " + downloaderConfig.getApiKey());
     }
 
+    /**
+     * Torbox has no categories but tags, which also decide the WebDAV subfolder. The tags of the account are offered
+     * as categories, and a category chosen when adding is assigned to the new download as its tag.
+     */
     @Override
-    public List<String> getCategories() {
-        return List.of();
+    public List<String> getCategories() throws DownloaderException {
+        String url = getBaseUrl().path("/tags/mytags").toUriString();
+        try {
+            ResponseEntity<TagsResponse> response = restTemplate.getForEntity(url, TagsResponse.class);
+            TagsResponse body = response.getBody();
+            if (body == null || !body.isSuccess()) {
+                String error = body == null ? "empty response" : body.getError();
+                log.error("Loading tags from torbox failed. Error: {}. Details:\n{}", error, body == null ? null : body.getDetail());
+                throw new DownloaderException("Error loading tags from torbox: " + error);
+            }
+            if (body.getData() == null) {
+                return List.of();
+            }
+            return body.getData().entrySet().stream()
+                .map(entry -> entry.getValue() != null && entry.getValue().getDisplay_name() != null ? entry.getValue().getDisplay_name() : entry.getKey())
+                .sorted(String.CASE_INSENSITIVE_ORDER)
+                .toList();
+        } catch (RestClientException e) {
+            throw new DownloaderException("Error loading tags from torbox", e);
+        }
     }
 
     @Override
@@ -153,9 +180,6 @@ public class Torbox extends Downloader {
             }
         }
         map.add("name", title);
-        if (category != null) {
-            map.add("category", category);
-        }
         HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(map, headers);
         try {
             ResponseEntity<AddUDlResponse> entity = restTemplate.postForEntity(url.toUriString(), request, AddUDlResponse.class);
@@ -171,6 +195,9 @@ public class Torbox extends Downloader {
                     throw new DownloaderException("Torbox did not return a download ID for " + title);
                 }
                 log.info("Successfully added \"{}\" to torbox", title);
+                if (category != null && !category.isBlank()) {
+                    assignTag(dlResponse.getData(), resultType, title, category.trim());
+                }
                 return downloadId;
             }
             log.error("Error adding {} for NZB {} to torbox. Error: {}\nDetail:{}", descInLog, title, dlResponse.getError(), dlResponse.getDetail());
@@ -182,6 +209,39 @@ public class Torbox extends Downloader {
         } catch (Exception e) {
             log.error("Unexpected response when sending add request for {} to torbox", title, e);
             throw new DownloaderException("Error sending " + descInLog + " to torbox", e);
+        }
+    }
+
+    /**
+     * Torbox's create endpoints don't take tags, so the tag is set by editing the download afterwards. The edit
+     * replaces the download's name and tags, which is why the name is sent again. The download was already added, so
+     * a failure here is only logged.
+     */
+    private void assignTag(TorboxAddUdlData data, ResultType resultType, String title, String tag) {
+        boolean isUsenet = resultType == ResultType.TORBOX_USENET || resultType == ResultType.NZB;
+        String id = isUsenet ? data.getUsenetdownload_id() : (data.getTorrent_id() == null ? null : String.valueOf(data.getTorrent_id()));
+        if (id == null) {
+            log.warn("Unable to assign tag \"{}\" to \"{}\": torbox did not return its ID", tag, title);
+            return;
+        }
+        UriComponentsBuilder url = getBaseUrl().path(isUsenet ? "/usenet/editusenetdownload" : "/torrents/edittorrent");
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        try {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put(isUsenet ? "usenet_download_id" : "torrent_id", Long.parseLong(id));
+            body.put("name", title);
+            body.put("tags", List.of(tag));
+            ResponseEntity<EditDownloadResponse> response = restTemplate.exchange(url.toUriString(), HttpMethod.PUT, new HttpEntity<>(body, headers), EditDownloadResponse.class);
+            EditDownloadResponse editResponse = response.getBody();
+            if (editResponse != null && editResponse.isSuccess()) {
+                log.info("Assigned tag \"{}\" to \"{}\" in torbox", tag, title);
+            } else {
+                log.warn("Unable to assign tag \"{}\" to \"{}\" in torbox. Error: {}. Details: {}", tag, title,
+                    editResponse == null ? "empty response" : editResponse.getError(), editResponse == null ? null : editResponse.getDetail());
+            }
+        } catch (Exception e) {
+            log.warn("Unable to assign tag \"{}\" to \"{}\" in torbox", tag, title, e);
         }
     }
 

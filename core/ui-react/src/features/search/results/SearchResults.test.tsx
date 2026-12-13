@@ -7121,6 +7121,89 @@ describe("SearchResults per-row send to downloader", () => {
         );
     }
 
+    it("should show an error icon after a failed send until the next one succeeds", async () => {
+        bootstrapWith([{...torbox, defaultCategory: "Use no category"}]);
+        const addResponses = [
+            {successful: false, message: "Torbox returned error", addedIds: []},
+            {successful: true, addedIds: [1], missedIds: []},
+        ];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn((url: string) => {
+                if (url.includes("addNzbs")) {
+                    return Promise.resolve(jsonResponse(addResponses.shift()));
+                }
+                return routedFetch("{}")(url);
+            }),
+        );
+        renderResults(
+            <SearchResults data={downloadActionResponse("TORBOX")} />,
+        );
+        const [button] = sendButtons();
+
+        fireEvent.click(button);
+
+        expect(
+            await within(button).findByTestId(
+                "result-send-to-downloader-error",
+            ),
+        ).toBeVisible();
+        expect(button).toBeEnabled();
+        expect(await screen.findByText("Torbox returned error")).toBeVisible();
+
+        fireEvent.click(button);
+
+        expect(await screen.findByText("Sent to Torbox.")).toBeVisible();
+        expect(
+            within(button).queryByTestId("result-send-to-downloader-error"),
+        ).toBeNull();
+    });
+
+    it("should show a spinner in place of the downloader icon while a send is running", async () => {
+        bootstrapWith([{...torbox, defaultCategory: "Use no category"}]);
+        let finishAdd: (response: Response) => void = () => undefined;
+        vi.stubGlobal(
+            "fetch",
+            vi.fn((url: string) => {
+                if (url.includes("addNzbs")) {
+                    return new Promise<Response>((resolve) => {
+                        finishAdd = resolve;
+                    });
+                }
+                return routedFetch("{}")(url);
+            }),
+        );
+        renderResults(
+            <SearchResults data={downloadActionResponse("TORBOX")} />,
+        );
+        const [button] = sendButtons();
+        expect(
+            within(button).queryByTestId("result-send-to-downloader-spinner"),
+        ).toBeNull();
+
+        fireEvent.click(button);
+
+        expect(
+            await within(button).findByTestId(
+                "result-send-to-downloader-spinner",
+            ),
+        ).toBeVisible();
+        expect(button).toBeDisabled();
+        finishAdd(
+            jsonResponse({successful: true, addedIds: [1], missedIds: []}),
+        );
+        await waitFor(() =>
+            expect(
+                within(button).queryByTestId(
+                    "result-send-to-downloader-spinner",
+                ),
+            ).toBeNull(),
+        );
+        expect(
+            within(button).getByRole("presentation", {hidden: true}),
+        ).toBeInTheDocument();
+    });
+
     it("should render one send button per enabled compatible downloader, after the direct download", () => {
         bootstrapWith([sab, nzbget]);
         vi.stubGlobal("fetch", routedFetch("{}"));

@@ -93,6 +93,8 @@ public class FileHandler {
     private final Set<File> temporaryZipFiles = ConcurrentHashMap.newKeySet();
     @Autowired
     private TempFileProvider tempFileProvider;
+    @Autowired
+    private LinkAddTracker linkAddTracker;
 
     public DownloadResult getFileByGuid(long guid, SearchSource accessSource) throws InvalidSearchResultIdException {
         final SearchResultEntity searchResult = getResultFromGuid(guid, accessSource);
@@ -100,6 +102,31 @@ public class FileHandler {
 
         FileDownloadAccessType fileDownloadAccessType = indexerSpecificDownloadExceptions.getAccessTypeForIndexer(indexerConfig, configProvider.getBaseConfig().getDownloading().getNzbAccessType(), searchResult);
         return getFileByResult(fileDownloadAccessType, accessSource, searchResult);
+    }
+
+    /**
+     * @param linkAddToken The token of a link Hydra sent to a downloader, see {@link LinkAddTracker}. May be null.
+     */
+    public DownloadResult getFileByGuid(String identifier, SearchSource accessSource, String linkAddToken) throws InvalidSearchResultIdException {
+        DownloadResult result = getFileByGuid(identifier, accessSource);
+        linkAddTracker.fetched(linkAddToken, result.getDownloadEntity());
+        return result;
+    }
+
+    public String registerLinkAdd() {
+        return linkAddTracker.register();
+    }
+
+    public void discardLinkAdd(String linkAddToken) {
+        linkAddTracker.discard(linkAddToken);
+    }
+
+    public void linkAddSucceeded(String linkAddToken, String externalId) {
+        linkAddTracker.succeeded(linkAddToken, externalId);
+    }
+
+    public void linkAddFailed(String linkAddToken, FileDownloadStatus status) {
+        linkAddTracker.failed(linkAddToken, status);
     }
 
     public DownloadResult getFileByGuid(String identifier, SearchSource accessSource) throws InvalidSearchResultIdException {
@@ -203,6 +230,16 @@ public class FileHandler {
         final DownloadResult downloadResult = DownloadResult.createSuccessfulDownloadResult(result.getTitle(), downloadedFile.content(), downloadEntity);
         downloadResult.setPassthroughHeaders(downloadedFile.passthroughHeaders());
         return downloadResult;
+    }
+
+    /**
+     * Records that an external link could not be added to a downloader. Unlike {@link #handleRedirect} this is no
+     * access of the indexer, so neither the indexer's API hits nor notifications are affected.
+     */
+    public void recordFailedExternalLinkAdd(SearchSource accessSource, SearchResultEntity result, FileDownloadStatus status, String error) {
+        if (configProvider.getBaseConfig().getMain().isKeepHistory()) {
+            downloadRepository.save(new FileDownloadEntity(result, FileDownloadAccessType.REDIRECT, accessSource, status, error));
+        }
     }
 
     public DownloadResult handleRedirect(SearchSource accessSource, SearchResultEntity result, String actualUrl) {
@@ -432,6 +469,10 @@ public class FileHandler {
     }
 
     public void updateStatusByEntity(FileDownloadEntity entity, FileDownloadStatus status) {
+        if (!LinkAddTracker.isStored(entity)) {
+            //Keeping history is disabled. Saving would create the history entry that was deliberately not stored
+            return;
+        }
         FileDownloadStatus oldStatus = entity.getStatus();
         entity.setStatus(status);
         downloadRepository.save(entity);

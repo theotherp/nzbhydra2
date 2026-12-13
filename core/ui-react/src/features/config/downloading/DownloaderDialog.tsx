@@ -263,7 +263,13 @@ export function DownloaderDialog({
                         ) : null}
                         {shows("defaultCategory") ? (
                             <TextSetting
-                                help='When adding NZBs this category will be used instead of asking for the category. Write "Use original category", "Use no category" or "Use mapped category" to not be asked.'
+                                help={
+                                    downloaderText(
+                                        initialValue.downloaderType,
+                                    ) === "TORBOX"
+                                        ? 'Torbox tag assigned to downloads instead of asking for one. Leave empty to choose from your Torbox tags when downloading. Write "Use original category", "Use no category" or "Use mapped category" to not be asked.'
+                                        : 'When adding NZBs this category will be used instead of asking for the category. Write "Use original category", "Use no category" or "Use mapped category" to not be asked.'
+                                }
                                 label="Default category"
                                 name={draftFieldPath("defaultCategory")}
                                 placeholder="Ask when downloading"

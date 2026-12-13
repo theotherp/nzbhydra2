@@ -7,6 +7,9 @@ import ch.qos.logback.core.read.ListAppender;
 import com.googlecode.jsonrpc4j.JsonRpcHttpClient;
 import org.junit.jupiter.api.Test;
 import org.nzbhydra.config.downloading.DownloaderConfig;
+import org.nzbhydra.downloading.FileDownloadStatus;
+import org.nzbhydra.downloading.downloaders.Downloader;
+import org.nzbhydra.downloading.downloaders.DownloaderEntry;
 import org.nzbhydra.downloading.downloaders.DownloaderStatus;
 import org.nzbhydra.downloading.exceptions.DownloaderException;
 import org.nzbhydra.webaccess.Ssl;
@@ -92,6 +95,39 @@ class NzbGetTest {
 
         JsonRpcHttpClient client = (JsonRpcHttpClient) ReflectionTestUtils.getField(nzbGet, "client");
         assertThat(client.getHeaders()).containsEntry("User-Agent", "NZBHydra2");
+    }
+
+    /**
+     * A link NZBGet fetched but could not use stays in its history as a URL entry, keeping the ID returned when adding.
+     */
+    @Test
+    void shouldReturnFailedLinksFromHistory() throws Throwable {
+        NzbGet nzbGet = new NzbGet(null, null, null, null, null, null, null);
+        JsonRpcHttpClient client = mock(JsonRpcHttpClient.class);
+        ArrayList<LinkedHashMap<String, Object>> history = new ArrayList<>();
+        history.add(historyEntry(2, "URL", "FAILURE/FETCH"));
+        history.add(historyEntry(1, "URL", "FAILURE/SCAN"));
+        history.add(historyEntry(0, "NZB", "SUCCESS/ALL"));
+        when(client.invoke(eq("history"), any(), eq(ArrayList.class))).thenReturn(history);
+        ReflectionTestUtils.setField(nzbGet, "client", client);
+
+        List<DownloaderEntry> entries = nzbGet.getHistory(java.time.Instant.EPOCH);
+
+        assertThat(entries).extracting(DownloaderEntry::getNzbId).containsExactly("2", "1", "0");
+        assertThat(nzbGet.getDownloadStatusFromDownloaderEntry(entries.get(0), Downloader.StatusCheckType.HISTORY)).isEqualTo(FileDownloadStatus.NZB_ADD_ERROR);
+        assertThat(nzbGet.getDownloadStatusFromDownloaderEntry(entries.get(1), Downloader.StatusCheckType.HISTORY)).isEqualTo(FileDownloadStatus.NZB_ADD_REJECTED);
+        assertThat(entries.get(1).getNzbName()).isEqualTo("Some title 1");
+    }
+
+    private static LinkedHashMap<String, Object> historyEntry(int id, String kind, String status) {
+        LinkedHashMap<String, Object> entry = new LinkedHashMap<>();
+        entry.put("NZBID", id);
+        entry.put("Kind", kind);
+        entry.put("Name", "Some title " + id);
+        entry.put("NZBName", "Some title " + id);
+        entry.put("Status", status);
+        entry.put("HistoryTime", 1797184266);
+        return entry;
     }
 
     @Test

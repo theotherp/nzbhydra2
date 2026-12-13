@@ -36,11 +36,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * Behaviour of {@link Downloader#addBySearchResultIds(List, String)}: which IDs end up in which bucket of the
@@ -68,7 +65,8 @@ class DownloaderAddBySearchResultIdsTest {
 
         when(configProvider.getBaseConfig()).thenReturn(new BaseConfig());
         when(configProvider.getIndexerByName(anyString())).thenReturn(new IndexerConfig());
-        when(downloadUrlBuilder.getDownloadLinkForSendingToDownloader(any(), eq(false))).thenReturn(new DownloadLink("http://internal/link", true));
+        when(fileHandler.registerLinkAdd()).thenReturn("token");
+        when(downloadUrlBuilder.getDownloadLinkForSendingToDownloader(any(), eq(false), any())).thenReturn(new DownloadLink("http://internal/link", true));
 
         logAppender = new ListAppender<>();
         logAppender.start();
@@ -197,7 +195,100 @@ class DownloaderAddBySearchResultIdsTest {
 
     @Test
     void shouldUploadContentAndMarkTheDownloadAsAdded() {
+        FileDownloadEntity download = setUpUpload(knownSearchResult(1L, "Some title"));
+
+        AddNzbsResponse response = testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        assertThat(response.isSuccessful()).isTrue();
+        assertThat(response.getAddedIds()).containsExactly(1L);
+        assertThat(testee.addedContentTitles).containsExactly("Some title");
+        verify(fileHandler).updateStatusByEntity(download, FileDownloadStatus.NZB_ADDED);
+    }
+
+    @Test
+    void shouldMarkAnUploadedDownloadAsAddErrorWhenTheDownloaderFails() {
+        FileDownloadEntity download = setUpUpload(knownSearchResult(1L, "Some title"));
+        testee.failure = new DownloaderException("Torbox returned error: BOZO_NZB");
+
+        AddNzbsResponse response = testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        assertThat(response.isSuccessful()).isFalse();
+        assertThat(response.getMissedIds()).containsExactly(1L);
+        verify(fileHandler).updateStatusByEntity(download, FileDownloadStatus.NZB_ADD_ERROR);
+        verify(fileHandler, never()).updateStatusByEntity(download, FileDownloadStatus.NZB_ADDED);
+    }
+
+    @Test
+    void shouldMarkAnUploadedDownloadAsRejectedWhenTheDownloaderReportsADuplicate() {
+        FileDownloadEntity download = setUpUpload(knownSearchResult(1L, "Some title"));
+        testee.failure = new DuplicateNzbException("duplicate");
+
+        AddNzbsResponse response = testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        assertThat(response.getMissedIds()).containsExactly(1L);
+        verify(fileHandler).updateStatusByEntity(download, FileDownloadStatus.NZB_ADD_REJECTED);
+    }
+
+    @Test
+    void shouldSendTheTokenWithAnInternalLinkAndReportTheDownloaderId() {
         SearchResultEntity searchResult = knownSearchResult(1L, "Some title");
+
+        testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        verify(downloadUrlBuilder).getDownloadLinkForSendingToDownloader(searchResult, false, "token");
+        verify(fileHandler).linkAddSucceeded("token", "external-id");
+        verify(fileHandler, never()).discardLinkAdd(any());
+        verify(fileHandler, never()).handleRedirect(any(), any(), any());
+    }
+
+    @Test
+    void shouldReportAFailedInternalLinkAddToTheTracker() {
+        knownSearchResult(1L, "Some title");
+        testee.failure = new DownloaderException("Downloader says NZB was not added successfully.");
+
+        AddNzbsResponse response = testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        assertThat(response.getMissedIds()).containsExactly(1L);
+        verify(fileHandler).linkAddFailed("token", FileDownloadStatus.NZB_ADD_ERROR);
+        verify(fileHandler, never()).linkAddSucceeded(any(), any());
+    }
+
+    @Test
+    void shouldReportARejectedInternalLinkAddToTheTracker() {
+        knownSearchResult(1L, "Some title");
+        testee.failure = new DuplicateNzbException("duplicate");
+
+        testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        verify(fileHandler).linkAddFailed("token", FileDownloadStatus.NZB_ADD_REJECTED);
+    }
+
+    @Test
+    void shouldStoreAnExternalLinkOnlyAfterItWasAdded() {
+        SearchResultEntity searchResult = knownSearchResult(1L, "Some title");
+        when(downloadUrlBuilder.getDownloadLinkForSendingToDownloader(any(), eq(false), any())).thenReturn(new DownloadLink("http://indexer/link", false));
+
+        testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        verify(fileHandler).discardLinkAdd("token");
+        verify(fileHandler).handleRedirect(any(), eq(searchResult), eq("http://indexer/link"));
+        verify(fileHandler, never()).recordFailedExternalLinkAdd(any(), any(), any(), any());
+    }
+
+    @Test
+    void shouldRecordAFailedExternalLinkAddWithoutCountingAnIndexerAccess() {
+        SearchResultEntity searchResult = knownSearchResult(1L, "Some title");
+        when(downloadUrlBuilder.getDownloadLinkForSendingToDownloader(any(), eq(false), any())).thenReturn(new DownloadLink("http://indexer/link", false));
+        testee.failure = new DownloaderException("Torbox returned error: BOZO_NZB");
+
+        testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        verify(fileHandler).recordFailedExternalLinkAdd(org.nzbhydra.config.SearchSource.INTERNAL, searchResult, FileDownloadStatus.NZB_ADD_ERROR, "Torbox returned error: BOZO_NZB");
+        verify(fileHandler, never()).handleRedirect(any(), any(), any());
+        verify(fileHandler, never()).linkAddFailed(any(), any());
+    }
+
+    private FileDownloadEntity setUpUpload(SearchResultEntity searchResult) {
         DownloaderConfig downloaderConfig = new DownloaderConfig();
         downloaderConfig.setName("test downloader");
         downloaderConfig.setNzbAddingType(NzbAddingType.UPLOAD);
@@ -206,13 +297,9 @@ class DownloaderAddBySearchResultIdsTest {
         baseConfig.getDownloading().setNzbAccessType(org.nzbhydra.config.downloading.FileDownloadAccessType.PROXY);
         when(configProvider.getBaseConfig()).thenReturn(baseConfig);
         when(indexerSpecificDownloadExceptions.getAccessTypeForIndexer(any(), any(), any())).thenReturn(org.nzbhydra.config.downloading.FileDownloadAccessType.PROXY);
-        when(fileHandler.getFileByResult(any(), any(), eq(searchResult))).thenReturn(org.nzbhydra.downloading.DownloadResult.createSuccessfulDownloadResult("Some title", new byte[]{1}, new org.nzbhydra.downloading.FileDownloadEntity()));
-
-        AddNzbsResponse response = testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
-
-        assertThat(response.isSuccessful()).isTrue();
-        assertThat(response.getAddedIds()).containsExactly(1L);
-        assertThat(testee.addedContentTitles).containsExactly("Some title");
+        FileDownloadEntity download = new FileDownloadEntity();
+        when(fileHandler.getFileByResult(any(), any(), eq(searchResult))).thenReturn(org.nzbhydra.downloading.DownloadResult.createSuccessfulDownloadResult("Some title", new byte[]{1}, download));
+        return download;
     }
 
     private List<ILoggingEvent> logMessages(String message) {

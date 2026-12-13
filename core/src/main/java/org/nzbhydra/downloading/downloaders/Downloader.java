@@ -81,6 +81,7 @@ public abstract class Downloader {
      * How long an unreachable downloader is left unlogged after the first error was logged.
      */
     private static final Duration STATUS_ERROR_LOG_INTERVAL = Duration.ofMinutes(10);
+    static final Duration HISTORY_TIME_TOLERANCE = Duration.ofMinutes(5);
     private final Object statusErrorLock = new Object();
     private Instant lastStatusErrorLogged;
 
@@ -178,7 +179,17 @@ public abstract class Downloader {
             // As we need to get the NZB and send it to the downloader there's no difference between redirect or proxy
             DownloadResult result = fileHandler.getFileByResult(FileDownloadAccessType.PROXY, SearchSource.INTERNAL, searchResult); //Uploading NZBs can only be done via proxying
             if (result.isSuccessful()) {
-                String externalId = addContent(result.getContent(), result.getTitle(), searchResult.getDownloadType(), categoryToSend);
+                String externalId;
+                try {
+                    externalId = addContent(result.getContent(), result.getTitle(), searchResult.getDownloadType(), categoryToSend);
+                } catch (DuplicateNzbException e) {
+                    //Otherwise the history would keep showing the NZB as only fetched
+                    fileHandler.updateStatusByEntity(result.getDownloadEntity(), FileDownloadStatus.NZB_ADD_REJECTED);
+                    throw e;
+                } catch (DownloaderException e) {
+                    fileHandler.updateStatusByEntity(result.getDownloadEntity(), FileDownloadStatus.NZB_ADD_ERROR);
+                    throw e;
+                }
                 result.getDownloadEntity().setExternalId(externalId);
                 fileHandler.updateStatusByEntity(result.getDownloadEntity(), FileDownloadStatus.NZB_ADDED);
                 results.addedNzbs.add(guid);
@@ -189,16 +200,34 @@ public abstract class Downloader {
             logger.debug("Adding type SEND_LINK for downloader {} and indexer {}", getName(), indexerConfig.getName());
             //Adding type is SEND_LINK or indexer requires a redirect or even sending the direct link
             //In any case we send a link, either to us or to the indexer
-            DownloadLink link = downloadUrlBuilder.getDownloadLinkForSendingToDownloader(searchResult, false);
+            String linkAddToken = fileHandler.registerLinkAdd();
+            DownloadLink link = downloadUrlBuilder.getDownloadLinkForSendingToDownloader(searchResult, false, linkAddToken);
+            if (!link.isInternal()) {
+                //Only a link to us is fetched from us, see LinkAddTracker
+                fileHandler.discardLinkAdd(linkAddToken);
+                linkAddToken = null;
+            }
 
-            String externalId = addLink(link.link(), searchResult.getTitle(), searchResult.getDownloadType(), categoryToSend);
+            String externalId;
+            try {
+                externalId = addLink(link.link(), searchResult.getTitle(), searchResult.getDownloadType(), categoryToSend);
+            } catch (DownloaderException e) {
+                FileDownloadStatus status = e instanceof DuplicateNzbException ? FileDownloadStatus.NZB_ADD_REJECTED : FileDownloadStatus.NZB_ADD_ERROR;
+                if (link.isInternal()) {
+                    //Marks the history entry if the downloader already fetched the link
+                    fileHandler.linkAddFailed(linkAddToken, status);
+                } else {
+                    fileHandler.recordFailedExternalLinkAdd(SearchSource.INTERNAL, searchResult, status, e.getMessage());
+                }
+                throw e;
+            }
             if (externalId != null) {
                 //A null value would make isDownloadMatchingDownloaderEntry throw for every later status update
                 guidExternalIds.put(guid, externalId);
+                fileHandler.linkAddSucceeded(linkAddToken, externalId);
             }
             results.addedNzbs.add(guid);
 
-            //Ideally we would add the download and set it to failed after an exception but that is too much work
             if (!link.isInternal()) {
                 logger.debug("Saving download for sending an external link to the downloader");
                 //We're sending an external link to the downloader and will never hear back about that so we need to store this as a download
@@ -310,7 +339,9 @@ public abstract class Downloader {
             logger.debug(LoggingMarkers.DOWNLOAD_STATUS_UPDATE, "No downloades in history");
             return Collections.emptyList();
         }
-        Instant earliestDownload = Iterables.getLast(downloads).getTime();
+        //Downloaders store whole seconds and their clocks may differ from ours. A link that fails right away would
+        //otherwise appear to be older than its download and be skipped
+        Instant earliestDownload = Iterables.getLast(downloads).getTime().minus(HISTORY_TIME_TOLERANCE);
         List<FileDownloadEntity> updatedDownloads = new ArrayList<>();
         try {
             List<DownloaderEntry> downloaderEntries;

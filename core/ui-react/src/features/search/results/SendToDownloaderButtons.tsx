@@ -1,5 +1,6 @@
 import CheckIcon from "@mui/icons-material/Check";
-import {Box, IconButton, Tooltip} from "@mui/material";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlineOutlined";
+import {Box, CircularProgress, IconButton, Tooltip} from "@mui/material";
 import {useContext, useState} from "react";
 
 import type {SearchResult} from "../../../api/search";
@@ -9,10 +10,10 @@ import {ToastContext} from "../../../components/toasts/toasts";
 import {
     categories,
     configuredDefaultCategory,
-    downloadId,
-    downloaderIconClassName,
-    isCompatibleWithDownloader,
     type Downloader,
+    downloaderIconClassName,
+    downloadId,
+    isCompatibleWithDownloader,
 } from "../../../domain/downloads/actions";
 import {SendCategoryDialog} from "./SendCategoryDialog";
 import {runSendFlow} from "./sendFlow";
@@ -195,6 +196,15 @@ export function SendToDownloaderButtons({
     const dialogs = useContext(DialogContext);
     const toasts = useContext(ToastContext);
     const [sendingTo, setSendingTo] = useState<string>();
+    // The downloaders whose last send from this row failed. Legacy switched
+    // the icon to its `-error` variant until the next attempt; the error toast
+    // alone is gone after a few seconds and leaves no trace on the row.
+    const [failedTo, setFailedTo] = useState<readonly string[]>([]);
+    const markFailed = (downloader: Downloader, failed: boolean) =>
+        setFailedTo((current) => [
+            ...current.filter((name) => name !== downloader.name),
+            ...(failed ? [downloader.name] : []),
+        ]);
     // The open picker, with the categories it offers: fetched before the
     // dialog opens, so it never renders an empty list that fills in later.
     const [picking, setPicking] = useState<{
@@ -217,6 +227,7 @@ export function SendToDownloaderButtons({
      * default is what buys back the single click, exactly as it did before.
      */
     const start = async (downloader: Downloader) => {
+        markFailed(downloader, false);
         if (configuredDefaultCategory(downloader) !== null) {
             await send(downloader, null);
             return;
@@ -232,6 +243,7 @@ export function SendToDownloaderButtons({
                 downloader,
             });
         } catch {
+            markFailed(downloader, true);
             // Only a downloader without a configured default gets here, and
             // the bulk bar refuses such a send too when this list cannot be
             // loaded (its button is disabled behind `sendBlockedByCategories`);
@@ -258,6 +270,9 @@ export function SendToDownloaderButtons({
                 toasts,
                 transport,
             });
+            if (outcome.status === "failed") {
+                markFailed(downloader, true);
+            }
             if (outcome.status !== "sent") {
                 return;
             }
@@ -268,6 +283,7 @@ export function SendToDownloaderButtons({
             // rounded `Number` of the id's part before the dot.
             const sentId = Number(downloadId(result).split(".")[0]);
             if (!outcome.response.addedIds.includes(sentId)) {
+                markFailed(downloader, true);
                 toasts.showToast({
                     severity: "error",
                     message:
@@ -366,9 +382,31 @@ export function SendToDownloaderButtons({
                                         size="small"
                                         sx={{flexShrink: 0}}
                                     >
-                                        <DownloaderIcon
-                                            downloader={downloader}
-                                        />
+                                        {/* Legacy swapped the icon for a spinner
+                                            (`nzb-spinning`) while the category
+                                            fetch or the send ran: adding to
+                                            Torbox can take a while. */}
+                                        {busy ? (
+                                            <CircularProgress
+                                                data-testid="result-send-to-downloader-spinner"
+                                                size={DOWNLOADER_ICON_SIZE}
+                                            />
+                                        ) : failedTo.includes(
+                                              downloader.name,
+                                          ) ? (
+                                            <ErrorOutlineIcon
+                                                color="error"
+                                                data-testid="result-send-to-downloader-error"
+                                                sx={{
+                                                    fontSize:
+                                                        DOWNLOADER_ICON_SIZE,
+                                                }}
+                                            />
+                                        ) : (
+                                            <DownloaderIcon
+                                                downloader={downloader}
+                                            />
+                                        )}
                                     </IconButton>
                                 </Box>
                             </Tooltip>
