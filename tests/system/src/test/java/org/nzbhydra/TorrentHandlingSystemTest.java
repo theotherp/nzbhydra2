@@ -152,7 +152,8 @@ public class TorrentHandlingSystemTest {
 
         assertThat(response.isSuccessful()).isTrue();
         assertThat(recordedRequest).containsEntry("name", FILE_TITLE);
-        assertThat(recordedRequest).containsEntry("category", DOWNLOADER_CATEGORY);
+        assertThat(recordedRequest).containsEntry("tags", DOWNLOADER_CATEGORY);
+        assertThat(recordedRequest).containsEntry("editedTorrentId", "123");
         assertThat(recordedRequest).containsEntry("file", TORRENT_CONTENT);
     }
 
