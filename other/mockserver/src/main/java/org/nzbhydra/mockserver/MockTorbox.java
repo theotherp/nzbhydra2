@@ -11,6 +11,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,17 @@ public class MockTorbox {
             return request;
         });
         return Map.of("success", true, "error", "", "detail", "Torrent edited successfully");
+    }
+
+    //Reports every hash starting with 0-7 as cached, so roughly half of the mock torrent results show as cached
+    @GetMapping("/torbox/v1/api/torrents/checkcached")
+    public Map<String, Object> checkCached(@RequestParam(value = "hash", required = false) List<String> hashes) {
+        List<Map<String, Object>> cached = (hashes == null ? List.<String>of() : hashes).stream()
+            .flatMap(hash -> Arrays.stream(hash.split(",")))
+            .filter(hash -> !hash.isEmpty() && hash.charAt(0) >= '0' && hash.charAt(0) <= '7')
+            .map(hash -> Map.<String, Object>of("name", "Cached " + hash, "size", 1000, "hash", hash))
+            .toList();
+        return Map.of("success", true, "error", "", "detail", "Torrent cache status retrieved successfully.", "data", cached);
     }
 
     @GetMapping("/torbox/recording")

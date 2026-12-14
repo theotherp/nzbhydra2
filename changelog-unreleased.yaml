@@ -22,3 +22,7 @@
     text: "Sending a result to a downloader shows a spinner while it runs and an error icon when it fails."
 -   type: "fix"
     text: "The download history no longer stays at &quot;NZB fetched&quot; when a downloader fails to add or download an NZB."
+-   type: "feature"
+    text: "Torrent results can be sent to Torbox. See #1136"
+-   type: "feature"
+    text: "With a Torbox downloader enabled, torrents Torbox already has cached are marked with a lightning bolt. See #1136"

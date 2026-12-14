@@ -80,6 +80,11 @@ export type SearchResult = {
      */
     audioLanguages?: string[];
     subtitleLanguages?: string[];
+    /**
+     * #1136: the torrent's infohash as 40 lowercase hex characters, when the
+     * backend could find one. Used to ask Torbox whether it has it cached.
+     */
+    infohash?: string;
 };
 
 /**
@@ -323,6 +328,16 @@ const resultSchema = z.object({
         .min(1)
         .nullish()
         .transform((value) => value ?? undefined),
+    // #1136: anything but a hex infohash is dropped rather than invalidating
+    // the result, it is only sent back to the backend for the cache check.
+    infohash: z
+        .string()
+        .nullish()
+        .transform((value) =>
+            typeof value === "string" && /^[0-9a-f]{40}$/.test(value)
+                ? value
+                : undefined,
+        ),
     showtitle: z
         .string()
         .min(1)

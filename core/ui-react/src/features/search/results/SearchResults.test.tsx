@@ -7172,6 +7172,105 @@ describe("SearchResults per-row send to downloader", () => {
         await waitFor(() => expect(checkmark()).toBeVisible());
     });
 
+    it("should mark the torrents Torbox has cached (#1136)", async () => {
+        bootstrapWith([torbox]);
+        const cachedHash = "0123456789abcdef0123456789abcdef01234567";
+        const uncachedHash = "fedcba9876543210fedcba9876543210fedcba98";
+        const checkCached = vi.fn<(body: unknown) => string[]>(() => [
+            cachedHash,
+        ]);
+        vi.stubGlobal(
+            "fetch",
+            vi.fn((url: string, init?: RequestInit) => {
+                if (url.includes("internalapi/downloader/Torbox/checkCached")) {
+                    return Promise.resolve(
+                        jsonResponse(
+                            checkCached(JSON.parse(String(init?.body))),
+                        ),
+                    );
+                }
+                return routedFetch("{}")(url);
+            }),
+        );
+        renderResults(
+            <SearchResults
+                data={{
+                    ...response,
+                    numberOfAvailableResults: 3,
+                    searchResults: [
+                        {
+                            searchResultId: "1",
+                            title: "Cached torrent",
+                            indexer: "Mock",
+                            category: "Movies",
+                            downloadType: "TORRENT",
+                            infohash: cachedHash,
+                        },
+                        {
+                            searchResultId: "2",
+                            title: "Uncached torrent",
+                            indexer: "Mock",
+                            category: "Movies",
+                            downloadType: "TORRENT",
+                            infohash: uncachedHash,
+                        },
+                        {
+                            searchResultId: "3",
+                            title: "NZB result",
+                            indexer: "Mock",
+                            category: "Movies",
+                            downloadType: "NZB",
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        const marks = await screen.findAllByTestId(
+            "search-result-torbox-cached",
+        );
+        expect(marks).toHaveLength(1);
+        expect(
+            within(
+                marks[0].closest(
+                    "[data-testid='search-result-row']",
+                ) as HTMLElement,
+            ).getByText("Cached torrent"),
+        ).toBeVisible();
+        expect(checkCached).toHaveBeenCalledTimes(1);
+        expect(checkCached).toHaveBeenCalledWith([cachedHash, uncachedHash]);
+    });
+
+    it("should not check the Torbox cache without a Torbox downloader (#1136)", () => {
+        bootstrapWith([sab]);
+        const fetchMock = vi.fn(routedFetch("{}"));
+        vi.stubGlobal("fetch", fetchMock);
+        renderResults(
+            <SearchResults
+                data={{
+                    ...response,
+                    searchResults: [
+                        {
+                            searchResultId: "1",
+                            title: "Torrent",
+                            indexer: "Mock",
+                            category: "Movies",
+                            downloadType: "TORRENT",
+                            infohash:
+                                "0123456789abcdef0123456789abcdef01234567",
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        expect(
+            fetchMock.mock.calls.some(([url]) =>
+                String(url).includes("checkCached"),
+            ),
+        ).toBe(false);
+    });
+
     it("should show a spinner in place of the downloader icon while a send is running", async () => {
         bootstrapWith([{...torbox, defaultCategory: "Use no category"}]);
         let finishAdd: (response: Response) => void = () => undefined;
@@ -7502,7 +7601,7 @@ describe("SearchResults per-row send to downloader", () => {
         spy.mockRestore();
     });
 
-    it("should offer a TORBOX result only its TORBOX downloader, and a torrent none at all", () => {
+    it("should offer TORBOX results and torrents (#1136) only to the TORBOX downloader", () => {
         bootstrapWith([sab, torbox]);
         vi.stubGlobal("fetch", routedFetch("{}"));
         renderResults(
@@ -7525,7 +7624,11 @@ describe("SearchResults per-row send to downloader", () => {
         renderResults(
             <SearchResults data={downloadActionResponse("TORRENT", true)} />,
         );
-        expect(sendButtons(rowFor("TORRENT result"))).toHaveLength(0);
+        expect(
+            sendButtons(rowFor("TORRENT result")).map((button) =>
+                button.getAttribute("data-downloader"),
+            ),
+        ).toEqual(["Torbox"]);
     });
 
     it("should render no send button and keep the bare Actions track with no downloader configured", () => {

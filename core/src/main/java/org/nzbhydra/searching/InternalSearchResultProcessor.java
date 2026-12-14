@@ -15,6 +15,7 @@ import org.nzbhydra.downloading.DownloadIdentifier;
 import org.nzbhydra.downloading.FileDownloadEntity;
 import org.nzbhydra.downloading.FileDownloadRepository;
 import org.nzbhydra.downloading.FileHandler;
+import org.nzbhydra.downloading.Infohash;
 import org.nzbhydra.downloading.downloadurls.DownloadUrlBuilder;
 import org.nzbhydra.indexers.status.IndexerStatusesAndLimits;
 import org.nzbhydra.logging.LoggingMarkers;
@@ -177,7 +178,8 @@ public class InternalSearchResultProcessor {
                     .title(item.getTitle())
                 .source(item.getSource().orElse(null))
                 .audioLanguages(LanguageNormalizer.normalize(item.getLanguages()))
-                .subtitleLanguages(LanguageNormalizer.normalize(item.getSubs()));
+                .subtitleLanguages(LanguageNormalizer.normalize(item.getSubs()))
+                .infohash(Infohash.fromAttributesOrLink(item.getAttributes(), item.getLink()));
             builder = setSearchResultDateRelatedValues(builder, item);
             if (item.getAttributes().containsKey("season")) {
                 builder.season(item.getAttributes().get("season"));

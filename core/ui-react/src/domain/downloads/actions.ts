@@ -1,6 +1,6 @@
+import {z} from "zod";
 import type {SearchResult} from "../../api/search";
 import {ApiTransport} from "../../api/transport";
-import {z} from "zod";
 
 export type Downloader = {
     name: string;
@@ -53,6 +53,7 @@ const actionResponseSchema = z.object({
         .transform((value) => value ?? []),
 });
 const categoriesSchema = z.array(z.string().min(1));
+const infohashesSchema = z.array(z.string());
 const duplicateResponseSchema = z.object({reasonRequired: z.boolean()});
 const zipResponseSchema = actionResponseSchema
     .extend({
@@ -198,7 +199,8 @@ export function configuredDefaultCategory(
  * Legacy's `addable-nzbs.js` filtered the row's downloader list with the same
  * two rules, and the bulk bar has enforced them since FM-159: a TORBOX result
  * goes only to a TORBOX downloader, and a torrent goes to no downloader at all
- * (torrents are saved or sent by `saveOrSendTorrents` instead). Moved here by
+ * (torrents are saved or sent by `saveOrSendTorrents` instead). #1136 lets a
+ * torrent go to a TORBOX downloader as well. Moved here by
  * FM-186 with its semantics untouched, for the same reason as
  * `configuredDefaultCategory` above.
  */
@@ -209,7 +211,12 @@ export function isCompatibleWithDownloader(
     if (result.downloadType === "TORBOX") {
         return downloader.downloaderType === "TORBOX";
     }
-    return result.downloadType !== "TORRENT";
+    if (result.downloadType === "TORRENT") {
+        // #1136: Torbox takes torrents (the backend uploads the .torrent or
+        // sends the magnet link); usenet downloaders do not.
+        return downloader.downloaderType === "TORBOX";
+    }
+    return true;
 }
 
 export function downloadSettings(safeConfig: unknown): {
@@ -247,6 +254,25 @@ export async function categories(
         categoriesSchema,
         await transport.request<unknown>(
             `internalapi/downloader/${encodeURIComponent(downloader.name)}/categories`,
+        ),
+    );
+}
+
+/**
+ * #1136: which of the given torrent infohashes the downloader has cached, so
+ * adding them makes the files available at once. Only Torbox caches; the
+ * backend answers with none for any other downloader.
+ */
+export async function cachedInfohashes(
+    transport: ApiTransport,
+    downloader: Downloader,
+    infohashes: string[],
+): Promise<string[]> {
+    return validate(
+        infohashesSchema,
+        await transport.request<unknown>(
+            `internalapi/downloader/${encodeURIComponent(downloader.name)}/checkCached`,
+            {method: "POST", json: infohashes},
         ),
     );
 }

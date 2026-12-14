@@ -61,5 +61,9 @@ public class SearchResultWebTO {
      * Subtitle languages of the result, normalized to English language names (#1131).
      */
     private List<String> subtitleLanguages;
+    /**
+     * BitTorrent infohash of a torrent result as lowercase hex, if known. Used to check if Torbox has it cached (#1136).
+     */
+    private String infohash;
 
 }

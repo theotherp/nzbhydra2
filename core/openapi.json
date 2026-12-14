@@ -5826,6 +5826,51 @@
                 }
             }
         },
+        "/internalapi/downloader/{downloaderName}/checkCached": {
+            "post": {
+                "tags": ["downloader-web"],
+                "operationId": "checkCached",
+                "parameters": [
+                    {
+                        "name": "downloaderName",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    },
+                                    "uniqueItems": true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/internalapi/downloader/{downloaderName}/categories": {
             "get": {
                 "tags": ["downloader-web"],
@@ -9358,6 +9403,9 @@
                         "items": {
                             "type": "string"
                         }
+                    },
+                    "infohash": {
+                        "type": "string"
                     }
                 }
             },

@@ -85,6 +85,7 @@ import {
 import {isRecord} from "./storedChoices";
 import {useResultDisplayChoices} from "./useResultDisplayChoices";
 import {useResultSelection} from "./useResultSelection";
+import {useTorboxCache} from "./useTorboxCache";
 
 // FM-162. The table body is window-virtualized: only the rows near the
 // viewport (plus `ROW_OVERSCAN` on each side) are mounted, and the space the
@@ -261,6 +262,12 @@ export function SearchResults({
     // One transport for every row's `API-SEARCH-NFO` request, rather than one
     // per rendered row.
     const transport = useMemo(() => new ApiTransport(bootstrapBase()), []);
+    // #1136: which loaded torrents the enabled Torbox downloader has cached.
+    const cachedOnTorbox = useTorboxCache(
+        transport,
+        downloaders,
+        data.searchResults,
+    );
     // FM-192 (ADR-0054): every choice that survives a search, and the one
     // effect that writes them all into the single
     // `hydra.search-results.table` payload.
@@ -1568,6 +1575,7 @@ export function SearchResults({
                         />
                         <ResultsTable
                             actionsSlotCount={actionsSlotCount}
+                            cachedOnTorbox={cachedOnTorbox}
                             columnVisibility={tableColumnVisibility}
                             compactRows={compactRows}
                             coverWidth={coverWidth}

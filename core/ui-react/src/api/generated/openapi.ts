@@ -2606,6 +2606,22 @@ export interface paths {
         patch: operations["indexerStatuses_5"];
         trace?: never;
     };
+    "/internalapi/downloader/{downloaderName}/checkCached": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["checkCached"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internalapi/downloader/{downloaderName}/categories": {
         parameters: {
             query?: never;
@@ -3533,6 +3549,7 @@ export interface components {
             qualityWarnings?: string[];
             audioLanguages?: string[];
             subtitleLanguages?: string[];
+            infohash?: string;
         };
         SavedSearchRequest: {
             request?: components["schemas"]["SearchRequestParameters"];
@@ -9870,6 +9887,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["IndexerStatus"][];
+                };
+            };
+        };
+    };
+    checkCached: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                downloaderName: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": string[];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
         };

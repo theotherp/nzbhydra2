@@ -2,6 +2,7 @@
 
 package org.nzbhydra.downloading.downloaders.torbox;
 
+import com.google.common.collect.Lists;
 import jakarta.annotation.Nullable;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.Request;
@@ -16,10 +17,12 @@ import org.nzbhydra.downloading.DownloaderType;
 import org.nzbhydra.downloading.FileDownloadStatus;
 import org.nzbhydra.downloading.FileHandler;
 import org.nzbhydra.downloading.IndexerSpecificDownloadExceptions;
+import org.nzbhydra.downloading.Infohash;
 import org.nzbhydra.downloading.downloaders.Downloader;
 import org.nzbhydra.downloading.downloaders.DownloaderEntry;
 import org.nzbhydra.downloading.downloaders.DownloaderStatus;
 import org.nzbhydra.downloading.downloaders.torbox.mapping.AddUDlResponse;
+import org.nzbhydra.downloading.downloaders.torbox.mapping.CheckCachedResponse;
 import org.nzbhydra.downloading.downloaders.torbox.mapping.EditDownloadResponse;
 import org.nzbhydra.downloading.downloaders.torbox.mapping.TagsResponse;
 import org.nzbhydra.downloading.downloaders.torbox.mapping.TorboxAddUdlData;
@@ -46,15 +49,19 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
+import tools.jackson.databind.JsonNode;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 @Slf4j
@@ -76,6 +83,8 @@ public class Torbox extends Downloader {
     private static final Set<String> FINISHED_STATES = Set.of("failed", "completed", "cached", "expired");
     private static final String BASE_API_URL = "https://api.torbox.app/v1/api";
     public static final Duration CACHE_TIME = Duration.ofSeconds(5);
+    static final int HASHES_PER_CACHE_CHECK = 100;
+    static final int MAX_HASHES_TO_CHECK = 1000;
 
     private final RestTemplate restTemplate;
     private Instant lastUpdate = Instant.MIN;
@@ -142,6 +151,75 @@ public class Torbox extends Downloader {
             log.error("Error loading tags from torbox: {}", e.getMessage());
             return List.of();
         }
+    }
+
+    /**
+     * Returns those of the given torrent infohashes that Torbox has cached, so adding them makes the files available
+     * right away. Hashes that are not infohashes are skipped. Torbox's GET endpoint takes about 100 hashes per
+     * request, so they are checked in chunks, and at most {@link #MAX_HASHES_TO_CHECK} of them to keep a search with
+     * thousands of results from sending dozens of requests to Torbox.
+     */
+    public Set<String> checkCached(Collection<String> hashes) throws DownloaderException {
+        List<String> toCheck = hashes.stream()
+            .map(Infohash::normalize)
+            .filter(Objects::nonNull)
+            .distinct()
+            .limit(MAX_HASHES_TO_CHECK)
+            .toList();
+        if (toCheck.size() < hashes.size()) {
+            log.debug("Checking {} of {} hashes for torbox cache status", toCheck.size(), hashes.size());
+        }
+        Set<String> cached = new HashSet<>();
+        for (List<String> chunk : Lists.partition(toCheck, HASHES_PER_CACHE_CHECK)) {
+            String url = getBaseUrl().path("/torrents/checkcached")
+                .queryParam("hash", String.join(",", chunk))
+                .queryParam("format", "list")
+                .queryParam("list_files", false)
+                .toUriString();
+            try {
+                CheckCachedResponse body = restTemplate.getForEntity(url, CheckCachedResponse.class).getBody();
+                if (body == null || !body.isSuccess()) {
+                    String error = body == null ? "empty response" : body.getError();
+                    log.error("Checking cache status with torbox failed. Error: {}. Details: {}", error, body == null ? null : body.getDetail());
+                    throw new DownloaderException("Torbox returned error: " + error);
+                }
+                cached.addAll(extractCachedHashes(body.getData()));
+            } catch (RestClientException e) {
+                log.error("Error checking cache status with torbox: {}", e.getMessage());
+                throw new DownloaderException("Error checking cache status with torbox", e);
+            }
+        }
+        log.debug("Torbox has {} of {} checked torrents cached", cached.size(), toCheck.size());
+        return cached;
+    }
+
+    /**
+     * Reads the hashes from the list format. An object keyed by hash (format=object) is accepted as well.
+     */
+    private static Set<String> extractCachedHashes(@Nullable JsonNode data) {
+        Set<String> hashes = new HashSet<>();
+        if (data == null || data.isNull()) {
+            return hashes;
+        }
+        if (data.isArray()) {
+            for (JsonNode entry : data) {
+                JsonNode hash = entry.get("hash");
+                if (hash != null && hash.isString()) {
+                    String normalized = Infohash.normalize(hash.asString());
+                    if (normalized != null) {
+                        hashes.add(normalized);
+                    }
+                }
+            }
+        } else if (data.isObject()) {
+            for (String key : data.propertyNames()) {
+                String normalized = Infohash.normalize(key);
+                if (normalized != null) {
+                    hashes.add(normalized);
+                }
+            }
+        }
+        return hashes;
     }
 
     @Override

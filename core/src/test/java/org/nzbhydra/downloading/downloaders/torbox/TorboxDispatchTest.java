@@ -22,7 +22,11 @@ import org.springframework.context.ApplicationEventPublisher;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,6 +41,8 @@ class TorboxDispatchTest {
     private final AtomicReference<String> editPath = new AtomicReference<>();
     private final AtomicReference<String> editMethod = new AtomicReference<>();
     private final AtomicReference<String> editBody = new AtomicReference<>();
+    private final List<String> checkCachedQueries = new CopyOnWriteArrayList<>();
+    private final AtomicReference<String> checkCachedResponse = new AtomicReference<>();
     private final AtomicReference<String> editResponse = new AtomicReference<>("{\"success\":true,\"error\":null,\"detail\":\"Updated\",\"data\":null}");
 
     @BeforeEach
@@ -73,6 +79,10 @@ class TorboxDispatchTest {
             "{\"success\":true,\"error\":null,\"detail\":\"Tags retrieved successfully.\",\"data\":{"
             + "\"tv\":{\"id\":2,\"display_name\":\"TV\",\"usenet_ids\":[1],\"num_downloads\":1,\"total_size\":10},"
             + "\"movies\":{\"id\":1,\"display_name\":\"Movies\",\"torrent_ids\":[],\"num_downloads\":0,\"total_size\":0}}}"));
+        server.createContext("/configured/torrents/checkcached", exchange -> {
+            checkCachedQueries.add(exchange.getRequestURI().getQuery());
+            respond(exchange, checkCachedResponse.get());
+        });
         server.createContext("/unavailable/usenet/createusenetdownload", exchange -> {
             exchange.sendResponseHeaders(503, -1);
             exchange.close();
@@ -227,6 +237,51 @@ class TorboxDispatchTest {
         torbox.initialize(DownloaderConfig.builder().apiKey("test-key").build());
 
         assertThat(torbox.getBaseUrl().toUriString()).isEqualTo("https://api.torbox.app/v1/api");
+    }
+
+    @Test
+    void shouldReturnCachedInfohashes() throws Exception {
+        String cachedHash = "0123456789abcdef0123456789abcdef01234567";
+        String uncachedHash = "fedcba9876543210fedcba9876543210fedcba98";
+        checkCachedResponse.set("{\"success\":true,\"error\":null,\"detail\":\"Torrent cache status retrieved successfully.\",\"data\":["
+                                + "{\"name\":\"Cached\",\"size\":100,\"hash\":\"" + cachedHash.toUpperCase() + "\"}]}");
+        Torbox torbox = newConfiguredTorbox();
+
+        Set<String> cached = torbox.checkCached(List.of(cachedHash, uncachedHash, "not-a-hash"));
+
+        assertThat(cached).containsExactly(cachedHash);
+        assertThat(checkCachedQueries).containsExactly("hash=" + cachedHash + "," + uncachedHash + "&format=list&list_files=false");
+    }
+
+    @Test
+    void shouldReturnNoCachedInfohashesForEmptyObject() throws Exception {
+        checkCachedResponse.set("{\"success\":true,\"error\":null,\"detail\":\"Torrent cache status retrieved successfully.\",\"data\":{}}");
+        Torbox torbox = newConfiguredTorbox();
+
+        Set<String> cached = torbox.checkCached(List.of("0123456789abcdef0123456789abcdef01234567"));
+
+        assertThat(cached).isEmpty();
+    }
+
+    @Test
+    void shouldCheckCachedInChunks() throws Exception {
+        checkCachedResponse.set("{\"success\":true,\"error\":null,\"detail\":\"ok\",\"data\":null}");
+        Torbox torbox = newConfiguredTorbox();
+        List<String> hashes = IntStream.range(0, Torbox.MAX_HASHES_TO_CHECK + 50).mapToObj(i -> String.format("%040x", i)).toList();
+
+        torbox.checkCached(hashes);
+
+        assertThat(checkCachedQueries).hasSize(Torbox.MAX_HASHES_TO_CHECK / Torbox.HASHES_PER_CACHE_CHECK);
+    }
+
+    @Test
+    void shouldThrowWhenCheckCachedFails() {
+        checkCachedResponse.set("{\"success\":false,\"error\":\"BAD_TOKEN\",\"detail\":\"Invalid token\",\"data\":null}");
+        Torbox torbox = newConfiguredTorbox();
+
+        assertThatThrownBy(() -> torbox.checkCached(List.of("0123456789abcdef0123456789abcdef01234567")))
+            .isInstanceOf(DownloaderException.class)
+            .hasMessageContaining("BAD_TOKEN");
     }
 
     private Torbox newConfiguredTorbox() {

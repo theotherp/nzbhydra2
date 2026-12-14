@@ -560,6 +560,7 @@ const CENTERED_SORT_BUTTON_SX = sortButtonSx("center");
  */
 export function ResultsTable({
     actionsSlotCount,
+    cachedOnTorbox,
     columnVisibility,
     compactRows,
     coverWidth,
@@ -593,6 +594,8 @@ export function ResultsTable({
     virtualRows,
 }: {
     actionsSlotCount: number;
+    // #1136: the infohashes the enabled Torbox downloader has cached.
+    cachedOnTorbox: ReadonlySet<string>;
     // FM-200: the hidden Category/Details columns, as TanStack visibility.
     // `table` already applies it to the header row; each body row reads it
     // from here.
@@ -987,6 +990,10 @@ export function ResultsTable({
                         const row = rowDescriptors[virtualRow.index];
                         return (
                             <ResultRow
+                                cachedOnTorbox={
+                                    row.result.infohash !== undefined &&
+                                    cachedOnTorbox.has(row.result.infohash)
+                                }
                                 columnVisibility={columnVisibility}
                                 coverWidth={showCovers ? coverWidth : undefined}
                                 dereferer={dereferer}

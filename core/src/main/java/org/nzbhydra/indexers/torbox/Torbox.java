@@ -116,6 +116,10 @@ public class Torbox extends Indexer<Torbox.UsenetAndTorrentResponse> {
             if (result.getNzb() != null) {
                 searchResultItem.setLink(result.getNzb());
             } else if (result.getMagnet() != null || result.getTorrent() != null) {
+                if (result.getHash() != null) {
+                    //For torrents Torbox's hash is the infohash, which its cache check takes
+                    searchResultItem.getAttributes().put("infohash", result.getHash());
+                }
                 if (result.getMagnet() != null) {
                     searchResultItem.setLink(result.getMagnet());
                 } else {

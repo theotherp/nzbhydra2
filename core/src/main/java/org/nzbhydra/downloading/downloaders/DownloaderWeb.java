@@ -10,6 +10,7 @@ import org.nzbhydra.config.downloading.DownloaderConfig;
 import org.nzbhydra.downloading.AddFilesRequest;
 import org.nzbhydra.downloading.DuplicateMovieDownloadCheckResponse;
 import org.nzbhydra.downloading.DuplicateMovieDownloadService;
+import org.nzbhydra.downloading.downloaders.torbox.Torbox;
 import org.nzbhydra.downloading.exceptions.DownloaderException;
 import org.nzbhydra.searching.DemoDataProvider;
 import org.nzbhydra.searching.DemoModeWeb;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.Set;
 
 @RestController
 public class DownloaderWeb {
@@ -93,6 +95,23 @@ public class DownloaderWeb {
         }
         Downloader downloader = downloaderProvider.getDownloaderByName(downloaderName);
         return downloader.getCategories();
+    }
+
+    /**
+     * Returns those of the given torrent infohashes that the downloader has cached. Only Torbox caches downloads, so
+     * any other downloader returns none (#1136).
+     */
+    @Secured({"ROLE_USER"})
+    @PostMapping(value = "/internalapi/downloader/{downloaderName}/checkCached", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Set<String> checkCached(@PathVariable("downloaderName") String downloaderName, @RequestBody List<String> infohashes, Principal principal) throws DownloaderException {
+        if (DemoModeWeb.isDemoModeActive(principal)) {
+            return Set.of();
+        }
+        Downloader downloader = downloaderProvider.getDownloaderByName(downloaderName);
+        if (downloader instanceof Torbox torbox) {
+            return torbox.checkCached(infohashes);
+        }
+        return Set.of();
     }
 
     @ExceptionHandler(DownloaderException.class)

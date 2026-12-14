@@ -1,4 +1,5 @@
 import {describe, expect, it, vi} from "vitest";
+import {ApiTransport} from "../../api/transport";
 import {
     addFilesRequest,
     categories,
@@ -15,7 +16,6 @@ import {
     saveOrSendTorrents,
     sendToDownloader,
 } from "./actions";
-import {ApiTransport} from "../../api/transport";
 
 const result = {
     searchResultId: "1.2",
@@ -91,18 +91,19 @@ describe("download actions", () => {
         expect(icon("fab")).toBeNull();
     });
 
-    it("should send a TORBOX result only to a TORBOX downloader, and no torrent to any", () => {
+    it("should send TORBOX results and torrents only to a TORBOX downloader", () => {
         const sab = {name: "SAB", downloaderType: "SABNZBD"};
         const torbox = {name: "Torbox", downloaderType: "TORBOX"};
         const of = (downloadType?: string) => ({...result, downloadType});
         expect(isCompatibleWithDownloader(of("TORBOX"), torbox)).toBe(true);
         expect(isCompatibleWithDownloader(of("TORBOX"), sab)).toBe(false);
         expect(isCompatibleWithDownloader(of("TORRENT"), sab)).toBe(false);
-        expect(isCompatibleWithDownloader(of("TORRENT"), torbox)).toBe(false);
+        expect(isCompatibleWithDownloader(of("TORRENT"), torbox)).toBe(true);
         expect(isCompatibleWithDownloader(of("NZB"), sab)).toBe(true);
         expect(isCompatibleWithDownloader(of("NZB"), torbox)).toBe(true);
         // A result with no download type at all is not a torrent, so it stays
-        // sendable -- the rule is written as "not TORRENT", not "is NZB".
+        // sendable to any downloader -- the rule restricts TORRENT, it does
+        // not require NZB.
         expect(isCompatibleWithDownloader(of(undefined), sab)).toBe(true);
     });
 

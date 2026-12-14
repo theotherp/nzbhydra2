@@ -1,3 +1,4 @@
+import BoltIcon from "@mui/icons-material/Bolt";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutlineOutlined";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlineOutlined";
@@ -236,6 +237,7 @@ const resultColumns: ResultColumn[] = [
 ];
 
 export const ResultRow = memo(function ResultRow({
+    cachedOnTorbox,
     columnVisibility,
     coverWidth,
     dereferer,
@@ -265,6 +267,9 @@ export const ResultRow = memo(function ResultRow({
     titleGroupKey,
     transport,
 }: {
+    // #1136: whether the enabled Torbox downloader has this torrent cached,
+    // resolved by the parent from one set so the row keeps its `memo`.
+    cachedOnTorbox: boolean;
     // FM-200: TanStack's column visibility, the same object the header row
     // renders from, so a hidden column loses its header and every row's cell
     // together -- grouped, duplicate and nested rows included, since they are
@@ -573,6 +578,7 @@ export const ResultRow = memo(function ResultRow({
                                             result={result}
                                         />
                                     )}
+                                {cachedOnTorbox && <TorboxCachedMark />}
                             </Stack>
                         ) : isIndexer ? (
                             <Stack
@@ -1179,6 +1185,24 @@ function LanguagesIndicator({
                 fontSize="small"
                 sx={{color: "text.secondary", flexShrink: 0}}
                 titleAccess={label}
+            />
+        </Tooltip>
+    );
+}
+
+/**
+ * #1136: Torbox has this torrent cached, so sending it there makes the files
+ * available at once instead of downloading them first.
+ */
+function TorboxCachedMark() {
+    return (
+        <Tooltip title="Cached on Torbox">
+            <BoltIcon
+                color="success"
+                data-testid="search-result-torbox-cached"
+                fontSize="small"
+                sx={{flexShrink: 0}}
+                titleAccess="Cached on Torbox"
             />
         </Tooltip>
     );
