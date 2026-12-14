@@ -1,3 +1,23 @@
+### v9.5.0 (2026-12-14)
+
+**Fix** Clicking a column header in the search results no longer removes the sort, which left results with more than one page loaded out of order. See <a href="https://github.com/theotherp/nzbhydra2/issues/1124">#1124</a>
+
+**Fix** Downloading an NZB no longer takes seconds with a large history. See <a href="https://github.com/theotherp/nzbhydra2/issues/1133">#1133</a>
+
+**Fix** Searching and the history and stats pages need fewer database queries.
+
+**Feature** Torbox downloads can be assigned one of your Torbox tags, either picked when downloading or set as the downloader&apos;s default category. See <a href="https://github.com/theotherp/nzbhydra2/issues/1134">#1134</a>
+
+**Fix** Sending a result to a downloader shows a spinner while it runs and an error icon when it fails.
+
+**Fix** The download history no longer stays at &quot;NZB fetched&quot; when a downloader fails to add or download an NZB.
+
+**Feature** Torrent results can be sent to Torbox. See <a href="https://github.com/theotherp/nzbhydra2/issues/1136">#1136</a>
+
+**Feature** With a Torbox downloader enabled, torrents Torbox already has cached are marked with a lightning bolt. See <a href="https://github.com/theotherp/nzbhydra2/issues/1136">#1136</a>
+
+
+
 ### v9.4.0 (2026-11-30)
 
 **Feature** New display option &quot;Mark groups with downloaded results&quot; marks the first result of a group if it or another result in the group was downloaded. See <a href="https://github.com/theotherp/nzbhydra2/issues/1128">#1128</a>

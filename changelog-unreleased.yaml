@@ -10,19 +10,3 @@
 #
 # misc/build_and_release.py moves these entries into core/src/main/resources/changelog.yaml when
 # a release is built. Never add them to changelog.yaml by hand.
--   type: "fix"
-    text: "Clicking a column header in the search results no longer removes the sort, which left results with more than one page loaded out of order. See #1124"
--   type: "fix"
-    text: "Downloading an NZB no longer takes seconds with a large history. See #1133"
--   type: "fix"
-    text: "Searching and the history and stats pages need fewer database queries."
--   type: "feature"
-    text: "Torbox downloads can be assigned one of your Torbox tags, either picked when downloading or set as the downloader&apos;s default category. See #1134"
--   type: "fix"
-    text: "Sending a result to a downloader shows a spinner while it runs and an error icon when it fails."
--   type: "fix"
-    text: "The download history no longer stays at &quot;NZB fetched&quot; when a downloader fails to add or download an NZB."
--   type: "feature"
-    text: "Torrent results can be sent to Torbox. See #1136"
--   type: "feature"
-    text: "With a Torbox downloader enabled, torrents Torbox already has cached are marked with a lightning bolt. See #1136"

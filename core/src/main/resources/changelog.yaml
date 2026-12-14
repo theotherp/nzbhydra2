@@ -2,6 +2,26 @@
 # These are for the user and should not be too technical and focus on what changes for them.
 # Released versions only. Do not add entries by hand: write them to changelog-unreleased.yaml,
 # misc/build_and_release.py moves them here when a release is built.
+-   version: "v9.5.0"
+    date: "2026-12-14"
+    final: true
+    changes:
+      -   type: "fix"
+          text: "Clicking a column header in the search results no longer removes the sort, which left results with more than one page loaded out of order. See #1124"
+      -   type: "fix"
+          text: "Downloading an NZB no longer takes seconds with a large history. See #1133"
+      -   type: "fix"
+          text: "Searching and the history and stats pages need fewer database queries."
+      -   type: "feature"
+          text: "Torbox downloads can be assigned one of your Torbox tags, either picked when downloading or set as the downloader&apos;s default category. See #1134"
+      -   type: "fix"
+          text: "Sending a result to a downloader shows a spinner while it runs and an error icon when it fails."
+      -   type: "fix"
+          text: "The download history no longer stays at &quot;NZB fetched&quot; when a downloader fails to add or download an NZB."
+      -   type: "feature"
+          text: "Torrent results can be sent to Torbox. See #1136"
+      -   type: "feature"
+          text: "With a Torbox downloader enabled, torrents Torbox already has cached are marked with a lightning bolt. See #1136"
 -   version: "v9.4.0"
     date: "2026-11-30"
     final: true
