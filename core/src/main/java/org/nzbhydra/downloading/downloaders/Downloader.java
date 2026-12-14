@@ -28,6 +28,7 @@ import org.nzbhydra.downloading.InvalidSearchResultIdException;
 import org.nzbhydra.downloading.downloadurls.DownloadLink;
 import org.nzbhydra.downloading.downloadurls.DownloadUrlBuilder;
 import org.nzbhydra.downloading.exceptions.DownloaderException;
+import org.nzbhydra.downloading.exceptions.DownloaderUnreachableException;
 import org.nzbhydra.downloading.exceptions.DuplicateNzbException;
 import org.nzbhydra.logging.LoggingMarkers;
 import org.nzbhydra.notifications.DownloadCompletionNotificationEvent;
@@ -81,7 +82,7 @@ public abstract class Downloader {
      * How long an unreachable downloader is left unlogged after the first error was logged.
      */
     private static final Duration STATUS_ERROR_LOG_INTERVAL = Duration.ofMinutes(10);
-    static final Duration HISTORY_TIME_TOLERANCE = Duration.ofMinutes(5);
+    static final Duration HISTORY_TIME_TOLERANCE = Duration.ofSeconds(30);
     private final Object statusErrorLock = new Object();
     private Instant lastStatusErrorLogged;
 
@@ -182,12 +183,9 @@ public abstract class Downloader {
                 String externalId;
                 try {
                     externalId = addContent(result.getContent(), result.getTitle(), searchResult.getDownloadType(), categoryToSend);
-                } catch (DuplicateNzbException e) {
-                    //Otherwise the history would keep showing the NZB as only fetched
-                    fileHandler.updateStatusByEntity(result.getDownloadEntity(), FileDownloadStatus.NZB_ADD_REJECTED);
-                    throw e;
                 } catch (DownloaderException e) {
-                    fileHandler.updateStatusByEntity(result.getDownloadEntity(), FileDownloadStatus.NZB_ADD_ERROR);
+                    //Otherwise the history would keep showing the NZB as only fetched
+                    addFailureStatus(e).ifPresent(status -> recordAddFailure(() -> fileHandler.updateStatusByEntity(result.getDownloadEntity(), status)));
                     throw e;
                 }
                 result.getDownloadEntity().setExternalId(externalId);
@@ -212,12 +210,15 @@ public abstract class Downloader {
             try {
                 externalId = addLink(link.link(), searchResult.getTitle(), searchResult.getDownloadType(), categoryToSend);
             } catch (DownloaderException e) {
-                FileDownloadStatus status = e instanceof DuplicateNzbException ? FileDownloadStatus.NZB_ADD_REJECTED : FileDownloadStatus.NZB_ADD_ERROR;
-                if (link.isInternal()) {
-                    //Marks the history entry if the downloader already fetched the link
-                    fileHandler.linkAddFailed(linkAddToken, status);
-                } else {
-                    fileHandler.recordFailedExternalLinkAdd(SearchSource.INTERNAL, searchResult, status, e.getMessage());
+                Optional<FileDownloadStatus> status = addFailureStatus(e);
+                if (status.isPresent()) {
+                    if (link.isInternal()) {
+                        //Marks the history entry if the downloader already fetched the link
+                        String token = linkAddToken;
+                        recordAddFailure(() -> fileHandler.linkAddFailed(token, status.get()));
+                    } else {
+                        recordAddFailure(() -> fileHandler.recordFailedExternalLinkAdd(SearchSource.INTERNAL, searchResult, status.get(), e.getMessage()));
+                    }
                 }
                 throw e;
             }
@@ -233,6 +234,26 @@ public abstract class Downloader {
                 //We're sending an external link to the downloader and will never hear back about that so we need to store this as a download
                 fileHandler.handleRedirect(SearchSource.INTERNAL, searchResult, link.link());
             }
+        }
+    }
+
+    /**
+     * The history status for a failed add, or empty if the downloader could not be reached or did not answer in time. It might
+     * have added the NZB anyway, in which case a later status update finds it; marking it as failed would hide that.
+     */
+    static Optional<FileDownloadStatus> addFailureStatus(DownloaderException e) {
+        if (e instanceof DownloaderUnreachableException) {
+            return Optional.empty();
+        }
+        return Optional.of(e instanceof DuplicateNzbException ? FileDownloadStatus.NZB_ADD_REJECTED : FileDownloadStatus.NZB_ADD_ERROR);
+    }
+
+    private void recordAddFailure(Runnable recorder) {
+        try {
+            recorder.run();
+        } catch (RuntimeException e) {
+            //The add failure is reported to the user anyway, a history problem must not replace it
+            logger.error("Unable to record failed add in download history", e);
         }
     }
 

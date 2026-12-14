@@ -27,6 +27,7 @@ import org.nzbhydra.downloading.downloaders.torbox.mapping.TorboxDownload;
 import org.nzbhydra.downloading.downloaders.torbox.mapping.UsenetListResponse;
 import org.nzbhydra.downloading.downloadurls.DownloadUrlBuilder;
 import org.nzbhydra.downloading.exceptions.DownloaderException;
+import org.nzbhydra.downloading.exceptions.DownloaderUnreachableException;
 import org.nzbhydra.searching.db.SearchResultEntity;
 import org.nzbhydra.searching.db.SearchResultRepository;
 import org.nzbhydra.webaccess.HydraOkHttp3ClientHttpRequestFactory;
@@ -40,6 +41,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -117,7 +120,8 @@ public class Torbox extends Downloader {
      * as categories, and a category chosen when adding is assigned to the new download as its tag.
      */
     @Override
-    public List<String> getCategories() throws DownloaderException {
+    public List<String> getCategories() {
+        //Tags are optional, so a failure to load them must not prevent sending downloads. Like NZBGet, no categories are offered then
         String url = getBaseUrl().path("/tags/mytags").toUriString();
         try {
             ResponseEntity<TagsResponse> response = restTemplate.getForEntity(url, TagsResponse.class);
@@ -125,7 +129,7 @@ public class Torbox extends Downloader {
             if (body == null || !body.isSuccess()) {
                 String error = body == null ? "empty response" : body.getError();
                 log.error("Loading tags from torbox failed. Error: {}. Details:\n{}", error, body == null ? null : body.getDetail());
-                throw new DownloaderException("Error loading tags from torbox: " + error);
+                return List.of();
             }
             if (body.getData() == null) {
                 return List.of();
@@ -135,7 +139,8 @@ public class Torbox extends Downloader {
                 .sorted(String.CASE_INSENSITIVE_ORDER)
                 .toList();
         } catch (RestClientException e) {
-            throw new DownloaderException("Error loading tags from torbox", e);
+            log.error("Error loading tags from torbox: {}", e.getMessage());
+            return List.of();
         }
     }
 
@@ -206,6 +211,10 @@ public class Torbox extends Downloader {
         } catch (DownloaderException e) {
             //Already logged and carries a specific message, don't hide it behind the generic one below
             throw e;
+        } catch (ResourceAccessException | HttpServerErrorException.BadGateway | HttpServerErrorException.ServiceUnavailable | HttpServerErrorException.GatewayTimeout e) {
+            //No answer from Torbox itself, so it may still have added the download
+            log.error("No answer from torbox when sending {} for {}", descInLog, title, e);
+            throw new DownloaderUnreachableException("Error sending " + descInLog + " to torbox: " + e.getMessage(), e);
         } catch (Exception e) {
             log.error("Unexpected response when sending add request for {} to torbox", title, e);
             throw new DownloaderException("Error sending " + descInLog + " to torbox", e);

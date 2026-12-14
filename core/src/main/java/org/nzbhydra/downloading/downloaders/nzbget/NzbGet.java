@@ -5,6 +5,7 @@ package org.nzbhydra.downloading.downloaders.nzbget;
 import com.google.common.base.Strings;
 import com.google.common.io.BaseEncoding;
 import com.googlecode.jsonrpc4j.JsonRpcHttpClient;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.nzbhydra.GenericResponse;
 import org.nzbhydra.config.ConfigProvider;
 import org.nzbhydra.config.downloading.DownloadType;
@@ -17,6 +18,7 @@ import org.nzbhydra.downloading.downloaders.DownloaderEntry;
 import org.nzbhydra.downloading.downloaders.DownloaderStatus;
 import org.nzbhydra.downloading.downloadurls.DownloadUrlBuilder;
 import org.nzbhydra.downloading.exceptions.DownloaderException;
+import org.nzbhydra.downloading.exceptions.DownloaderUnreachableException;
 import org.nzbhydra.logging.LoggingMarkers;
 import org.nzbhydra.searching.db.SearchResultRepository;
 import org.nzbhydra.webaccess.Ssl;
@@ -25,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -151,6 +154,9 @@ public class NzbGet extends Downloader {
             return callAppend(link, title, category);
         } catch (Throwable throwable) {
             logger.error("Error while trying to add link {} for NZB \"{}\" to NZBGet queue: {}", link, title, throwable.getMessage());
+            if (isConnectionError(throwable)) {
+                throw new DownloaderUnreachableException("Error while adding link to NZBGet: " + throwable.getMessage(), throwable);
+            }
             if (throwable.getMessage() != null) {
                 throw new DownloaderException("Error while adding link to NZBGet: " + throwable.getMessage());
             }
@@ -165,6 +171,9 @@ public class NzbGet extends Downloader {
             return callAppend(BaseEncoding.base64().encode(content), title, category);
         } catch (Throwable throwable) {
             logger.info("Error while trying to add link {} for NZB \"{}\" to NZBGet queue: {}", content, title, throwable.getMessage());
+            if (isConnectionError(throwable)) {
+                throw new DownloaderUnreachableException("Error while adding NZB to NZBGet: " + throwable.getMessage(), throwable);
+            }
             if (throwable.getMessage() != null) {
                 throw new DownloaderException("Error while adding NZB to NZBGet: " + throwable.getMessage());
             }
@@ -330,6 +339,13 @@ public class NzbGet extends Downloader {
         }
         entry.setStatus((String) map.get("Status"));
         return entry;
+    }
+
+    /**
+     * No answer or no readable answer from NZBGet, so it may still have added the NZB.
+     */
+    static boolean isConnectionError(Throwable throwable) {
+        return ExceptionUtils.indexOfType(throwable, IOException.class) >= 0;
     }
 
     private String callAppend(String contentOrLink, String title, String category) throws Throwable {

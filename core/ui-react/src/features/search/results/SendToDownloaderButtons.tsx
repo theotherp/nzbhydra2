@@ -196,6 +196,9 @@ export function SendToDownloaderButtons({
     const dialogs = useContext(DialogContext);
     const toasts = useContext(ToastContext);
     const [sendingTo, setSendingTo] = useState<string>();
+    // Narrower than `sendingTo`: the category fetch and the add request only,
+    // not the duplicate confirmation, during which nothing is loading.
+    const [spinningFor, setSpinningFor] = useState<string>();
     // The downloaders whose last send from this row failed. Legacy switched
     // the icon to its `-error` variant until the next attempt; the error toast
     // alone is gone after a few seconds and leaves no trace on the row.
@@ -233,6 +236,7 @@ export function SendToDownloaderButtons({
             return;
         }
         setSendingTo(downloader.name);
+        setSpinningFor(downloader.name);
         try {
             // The buttons are enabled again in the same render that opens the
             // dialog, so what keeps a second send from starting behind it is
@@ -255,6 +259,7 @@ export function SendToDownloaderButtons({
             });
         } finally {
             setSendingTo(undefined);
+            setSpinningFor(undefined);
         }
     };
     const send = async (downloader: Downloader, category: string | null) => {
@@ -266,6 +271,8 @@ export function SendToDownloaderButtons({
                 category,
                 dialogs,
                 downloader,
+                onBusyChange: (busy) =>
+                    setSpinningFor(busy ? downloader.name : undefined),
                 results: [result],
                 toasts,
                 transport,
@@ -301,7 +308,9 @@ export function SendToDownloaderButtons({
             setSendingTo(undefined);
         }
     };
-    const covered = downloaded && !hovered && !focused;
+    // A failed send is shown over the checkmark: hiding it again as soon as the
+    // pointer leaves would leave the failure only in the toast.
+    const covered = downloaded && failedTo.length === 0 && !hovered && !focused;
     return (
         <>
             {/* The buttons stay mounted (and focusable) under the checkmark,
@@ -351,8 +360,14 @@ export function SendToDownloaderButtons({
                     }}
                 >
                     {compatible.map((downloader) => {
-                        const label = `Send to ${downloader.name}`;
+                        const failed = failedTo.includes(downloader.name);
+                        // The failure is part of the name so a screen reader
+                        // announces it on the button, not only in the toast.
+                        const label = failed
+                            ? `Send to ${downloader.name} (last send failed)`
+                            : `Send to ${downloader.name}`;
                         const busy = sendingTo === downloader.name;
+                        const spinning = spinningFor === downloader.name;
                         return (
                             <Tooltip
                                 // Repeats the accessible name verbatim, like the
@@ -373,7 +388,9 @@ export function SendToDownloaderButtons({
                                     sx={{display: "inline-flex", flexShrink: 0}}
                                 >
                                     <IconButton
-                                        aria-busy={busy ? "true" : undefined}
+                                        aria-busy={
+                                            spinning ? "true" : undefined
+                                        }
                                         aria-label={label}
                                         data-downloader={downloader.name}
                                         data-testid="result-send-to-downloader"
@@ -386,14 +403,12 @@ export function SendToDownloaderButtons({
                                             (`nzb-spinning`) while the category
                                             fetch or the send ran: adding to
                                             Torbox can take a while. */}
-                                        {busy ? (
+                                        {spinning ? (
                                             <CircularProgress
                                                 data-testid="result-send-to-downloader-spinner"
                                                 size={DOWNLOADER_ICON_SIZE}
                                             />
-                                        ) : failedTo.includes(
-                                              downloader.name,
-                                          ) ? (
+                                        ) : failed ? (
                                             <ErrorOutlineIcon
                                                 color="error"
                                                 data-testid="result-send-to-downloader-error"

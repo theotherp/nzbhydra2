@@ -9,11 +9,14 @@ import org.junit.jupiter.api.Test;
 import org.nzbhydra.GenericResponse;
 import org.nzbhydra.config.BaseConfig;
 import org.nzbhydra.config.ConfigProvider;
+import org.nzbhydra.config.SearchSource;
 import org.nzbhydra.config.downloading.DownloadType;
 import org.nzbhydra.config.downloading.DownloaderConfig;
+import org.nzbhydra.config.downloading.FileDownloadAccessType;
 import org.nzbhydra.config.downloading.NzbAddingType;
 import org.nzbhydra.config.indexer.IndexerConfig;
 import org.nzbhydra.downloading.AddFilesRequest;
+import org.nzbhydra.downloading.DownloadResult;
 import org.nzbhydra.downloading.FileDownloadEntity;
 import org.nzbhydra.downloading.FileDownloadStatus;
 import org.nzbhydra.downloading.FileHandler;
@@ -21,6 +24,7 @@ import org.nzbhydra.downloading.IndexerSpecificDownloadExceptions;
 import org.nzbhydra.downloading.downloadurls.DownloadLink;
 import org.nzbhydra.downloading.downloadurls.DownloadUrlBuilder;
 import org.nzbhydra.downloading.exceptions.DownloaderException;
+import org.nzbhydra.downloading.exceptions.DownloaderUnreachableException;
 import org.nzbhydra.downloading.exceptions.DuplicateNzbException;
 import org.nzbhydra.indexers.IndexerEntity;
 import org.nzbhydra.searching.db.SearchResultEntity;
@@ -36,8 +40,14 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Behaviour of {@link Downloader#addBySearchResultIds(List, String)}: which IDs end up in which bucket of the
@@ -283,9 +293,70 @@ class DownloaderAddBySearchResultIdsTest {
 
         testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
 
-        verify(fileHandler).recordFailedExternalLinkAdd(org.nzbhydra.config.SearchSource.INTERNAL, searchResult, FileDownloadStatus.NZB_ADD_ERROR, "Torbox returned error: BOZO_NZB");
+        verify(fileHandler).recordFailedExternalLinkAdd(SearchSource.INTERNAL, searchResult, FileDownloadStatus.NZB_ADD_ERROR, "Torbox returned error: BOZO_NZB");
         verify(fileHandler, never()).handleRedirect(any(), any(), any());
         verify(fileHandler, never()).linkAddFailed(any(), any());
+    }
+
+    @Test
+    void shouldNotMarkAnUploadedDownloadWhenTheDownloaderDidNotAnswer() {
+        FileDownloadEntity download = setUpUpload(knownSearchResult(1L, "Some title"));
+        testee.failure = new DownloaderUnreachableException("Read timed out");
+
+        AddNzbsResponse response = testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        //The downloader may have added it anyway, so a later status update must still be able to find it
+        assertThat(response.getMissedIds()).containsExactly(1L);
+        verify(fileHandler, never()).updateStatusByEntity(any(), any());
+    }
+
+    @Test
+    void shouldNotMarkALinkAddWhenTheDownloaderDidNotAnswer() {
+        knownSearchResult(1L, "Some title");
+        testee.failure = new DownloaderUnreachableException("Read timed out");
+
+        testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        verify(fileHandler, never()).linkAddFailed(any(), any());
+        verify(fileHandler, never()).recordFailedExternalLinkAdd(any(), any(), any(), any());
+    }
+
+    @Test
+    void shouldNotRecordAnExternalLinkAddWhenTheDownloaderDidNotAnswer() {
+        knownSearchResult(1L, "Some title");
+        when(downloadUrlBuilder.getDownloadLinkForSendingToDownloader(any(), eq(false), any())).thenReturn(new DownloadLink("http://indexer/link", false));
+        testee.failure = new DownloaderUnreachableException("Read timed out");
+
+        testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        verify(fileHandler, never()).recordFailedExternalLinkAdd(any(), any(), any(), any());
+        verify(fileHandler, never()).handleRedirect(any(), any(), any());
+    }
+
+    @Test
+    void shouldReportTheFailedAddWhenTheHistoryCannotBeUpdated() {
+        FileDownloadEntity download = setUpUpload(knownSearchResult(1L, "Some title"));
+        testee.failure = new DownloaderException("Torbox returned error: BOZO_NZB");
+        doThrow(new IllegalStateException("database closed")).when(fileHandler).updateStatusByEntity(download, FileDownloadStatus.NZB_ADD_ERROR);
+
+        AddNzbsResponse response = testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        assertThat(response.isSuccessful()).isFalse();
+        assertThat(response.getMissedIds()).containsExactly(1L);
+        assertThat(response.getMessage()).contains("Torbox returned error: BOZO_NZB");
+    }
+
+    @Test
+    void shouldReportAFailedExternalLinkAddWhenTheHistoryCannotBeUpdated() {
+        knownSearchResult(1L, "Some title");
+        when(downloadUrlBuilder.getDownloadLinkForSendingToDownloader(any(), eq(false), any())).thenReturn(new DownloadLink("http://indexer/link", false));
+        testee.failure = new DownloaderException("Torbox returned error: BOZO_NZB");
+        doThrow(new IllegalStateException("database closed")).when(fileHandler).recordFailedExternalLinkAdd(any(), any(), any(), any());
+
+        AddNzbsResponse response = testee.addBySearchResultIds(List.of(entry("1")), "Use no category");
+
+        assertThat(response.getMissedIds()).containsExactly(1L);
+        assertThat(response.getMessage()).contains("Torbox returned error: BOZO_NZB");
     }
 
     private FileDownloadEntity setUpUpload(SearchResultEntity searchResult) {
@@ -294,11 +365,11 @@ class DownloaderAddBySearchResultIdsTest {
         downloaderConfig.setNzbAddingType(NzbAddingType.UPLOAD);
         testee.initialize(downloaderConfig);
         BaseConfig baseConfig = new BaseConfig();
-        baseConfig.getDownloading().setNzbAccessType(org.nzbhydra.config.downloading.FileDownloadAccessType.PROXY);
+        baseConfig.getDownloading().setNzbAccessType(FileDownloadAccessType.PROXY);
         when(configProvider.getBaseConfig()).thenReturn(baseConfig);
-        when(indexerSpecificDownloadExceptions.getAccessTypeForIndexer(any(), any(), any())).thenReturn(org.nzbhydra.config.downloading.FileDownloadAccessType.PROXY);
+        when(indexerSpecificDownloadExceptions.getAccessTypeForIndexer(any(), any(), any())).thenReturn(FileDownloadAccessType.PROXY);
         FileDownloadEntity download = new FileDownloadEntity();
-        when(fileHandler.getFileByResult(any(), any(), eq(searchResult))).thenReturn(org.nzbhydra.downloading.DownloadResult.createSuccessfulDownloadResult("Some title", new byte[]{1}, download));
+        when(fileHandler.getFileByResult(any(), any(), eq(searchResult))).thenReturn(DownloadResult.createSuccessfulDownloadResult("Some title", new byte[]{1}, download));
         return download;
     }
 

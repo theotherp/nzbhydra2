@@ -10,6 +10,7 @@ import okhttp3.ResponseBody;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -19,6 +20,7 @@ import org.nzbhydra.config.BaseConfig;
 import org.nzbhydra.config.ConfigProvider;
 import org.nzbhydra.config.SearchSource;
 import org.nzbhydra.config.downloading.DownloadType;
+import org.nzbhydra.config.downloading.FileDownloadAccessType;
 import org.nzbhydra.config.indexer.IndexerConfig;
 import org.nzbhydra.indexers.Indexer;
 import org.nzbhydra.indexers.IndexerApiAccessEntityShortRepository;
@@ -56,7 +58,10 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -78,6 +83,8 @@ class FileHandlerTest {
     private SearchModuleProvider searchModuleProvider;
     @Mock
     private HydraOkHttp3ClientHttpRequestFactory clientHttpRequestFactory;
+    @Mock
+    private LinkAddTracker linkAddTracker;
 
     @InjectMocks
     private FileHandler testee;
@@ -108,6 +115,68 @@ class FileHandlerTest {
 
         assertThat(result.isSuccessful()).isFalse();
         assertThat(result.getStatusCode().value()).isEqualTo(521);
+    }
+
+    @Test
+    void shouldReportTheDownloadOfALinkSentToADownloaderToTheTracker() throws Exception {
+        FileDownloadEntity download = new FileDownloadEntity();
+        FileHandler spy = spy(testee);
+        doReturn(DownloadResult.createSuccessfulDownloadResult("title", new byte[]{1}, download)).when(spy).getFileByGuid("123", SearchSource.API);
+
+        DownloadResult result = spy.getFileByGuid("123", SearchSource.API, "token");
+
+        assertThat(result.getDownloadEntity()).isSameAs(download);
+        verify(linkAddTracker).fetched("token", download);
+    }
+
+    @Test
+    void shouldRecordAFailedExternalLinkAddWithoutCountingAnIndexerAccess() {
+        SearchResultEntity searchResult = new SearchResultEntity(new IndexerEntity("indexerName"), Instant.now(), "title", "guid", "http://127.0.0.1/nzb", "details", DownloadType.NZB, Instant.now());
+
+        testee.recordFailedExternalLinkAdd(SearchSource.INTERNAL, searchResult, FileDownloadStatus.NZB_ADD_ERROR, "Torbox returned error");
+
+        ArgumentCaptor<FileDownloadEntity> saved = ArgumentCaptor.forClass(FileDownloadEntity.class);
+        verify(downloadRepository).save(saved.capture());
+        assertThat(saved.getValue().getSearchResult()).isSameAs(searchResult);
+        assertThat(saved.getValue().getStatus()).isEqualTo(FileDownloadStatus.NZB_ADD_ERROR);
+        assertThat(saved.getValue().getError()).isEqualTo("Torbox returned error");
+        assertThat(saved.getValue().getNzbAccessType()).isEqualTo(FileDownloadAccessType.REDIRECT);
+        //The indexer was never asked for the NZB, so neither its API hits nor download notifications may count it
+        verifyNoInteractions(shortRepository, eventPublisher);
+    }
+
+    @Test
+    void shouldNotRecordAFailedExternalLinkAddWithoutHistory() {
+        BaseConfig baseConfig = new BaseConfig();
+        baseConfig.getMain().setKeepHistory(false);
+        when(configProvider.getBaseConfig()).thenReturn(baseConfig);
+        SearchResultEntity searchResult = new SearchResultEntity(new IndexerEntity("indexerName"), Instant.now(), "title", "guid", "http://127.0.0.1/nzb", "details", DownloadType.NZB, Instant.now());
+
+        testee.recordFailedExternalLinkAdd(SearchSource.INTERNAL, searchResult, FileDownloadStatus.NZB_ADD_ERROR, "Torbox returned error");
+
+        verifyNoInteractions(downloadRepository);
+    }
+
+    @Test
+    void shouldUpdateTheStatusOfAStoredDownload() {
+        FileDownloadEntity download = new FileDownloadEntity();
+        download.setId(5);
+        download.setSearchResult(new SearchResultEntity(new IndexerEntity("indexerName"), Instant.now(), "title", "guid", "http://127.0.0.1/nzb", "details", DownloadType.NZB, Instant.now()));
+
+        testee.updateStatusByEntity(download, FileDownloadStatus.NZB_ADDED);
+
+        assertThat(download.getStatus()).isEqualTo(FileDownloadStatus.NZB_ADDED);
+        verify(downloadRepository).save(download);
+    }
+
+    @Test
+    void shouldNotSaveTheStatusOfADownloadThatWasNotStored() {
+        //Not stored because keeping history is disabled; saving it would create the entry anyway
+        FileDownloadEntity download = new FileDownloadEntity();
+
+        testee.updateStatusByEntity(download, FileDownloadStatus.NZB_ADDED);
+
+        verify(downloadRepository, never()).save(any());
     }
 
     @Test

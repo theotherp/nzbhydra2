@@ -13,6 +13,8 @@ import org.nzbhydra.config.downloading.DownloaderConfig;
 import org.nzbhydra.downloading.FileHandler;
 import org.nzbhydra.downloading.IndexerSpecificDownloadExceptions;
 import org.nzbhydra.downloading.downloadurls.DownloadUrlBuilder;
+import org.nzbhydra.downloading.exceptions.DownloaderException;
+import org.nzbhydra.downloading.exceptions.DownloaderUnreachableException;
 import org.nzbhydra.searching.db.SearchResultRepository;
 import org.nzbhydra.webaccess.HydraOkHttp3ClientHttpRequestFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -23,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 class TorboxDispatchTest {
@@ -70,6 +73,10 @@ class TorboxDispatchTest {
             "{\"success\":true,\"error\":null,\"detail\":\"Tags retrieved successfully.\",\"data\":{"
             + "\"tv\":{\"id\":2,\"display_name\":\"TV\",\"usenet_ids\":[1],\"num_downloads\":1,\"total_size\":10},"
             + "\"movies\":{\"id\":1,\"display_name\":\"Movies\",\"torrent_ids\":[],\"num_downloads\":0,\"total_size\":0}}}"));
+        server.createContext("/unavailable/usenet/createusenetdownload", exchange -> {
+            exchange.sendResponseHeaders(503, -1);
+            exchange.close();
+        });
         server.start();
     }
 
@@ -151,6 +158,50 @@ class TorboxDispatchTest {
     }
 
     @Test
+    void shouldOfferNoCategoriesWhenTagsCannotBeLoaded() {
+        //Tags are optional, an error must not prevent sending
+        Torbox torbox = torboxWithUrl("/missing");
+
+        assertThat(torbox.getCategories()).isEmpty();
+    }
+
+    @Test
+    void shouldReportAnUnreachableTorboxAsSuch() throws IOException {
+        //Nothing listens on the port anymore, so Torbox might never have seen the request
+        Torbox torbox = newConfiguredTorbox();
+        server.stop(0);
+
+        assertThatThrownBy(() -> torbox.addContent("nzb-content".getBytes(StandardCharsets.UTF_8), "Nzb title", DownloadType.NZB, null))
+                .isInstanceOf(DownloaderUnreachableException.class);
+    }
+
+    @Test
+    void shouldReportAnUnavailableTorboxAsUnreachable() {
+        Torbox torbox = torboxWithUrl("/unavailable");
+
+        assertThatThrownBy(() -> torbox.addContent("nzb-content".getBytes(StandardCharsets.UTF_8), "Nzb title", DownloadType.NZB, null))
+                .isInstanceOf(DownloaderUnreachableException.class);
+    }
+
+    @Test
+    void shouldReportARefusedAddAsAnError() {
+        Torbox torbox = torboxWithUrl("/missing");
+
+        assertThatThrownBy(() -> torbox.addContent("nzb-content".getBytes(StandardCharsets.UTF_8), "Nzb title", DownloadType.NZB, null))
+                .isInstanceOf(DownloaderException.class)
+                .isNotInstanceOf(DownloaderUnreachableException.class);
+    }
+
+    private Torbox torboxWithUrl(String path) {
+        Torbox torbox = newTorbox();
+        torbox.initialize(DownloaderConfig.builder()
+                .apiKey("test-key")
+                .url("http://127.0.0.1:" + server.getAddress().getPort() + path)
+                .build());
+        return torbox;
+    }
+
+    @Test
     void shouldNameUploadedTorrentFileTorrent() throws Exception {
         Torbox torbox = newConfiguredTorbox();
 
@@ -179,12 +230,7 @@ class TorboxDispatchTest {
     }
 
     private Torbox newConfiguredTorbox() {
-        Torbox torbox = newTorbox();
-        torbox.initialize(DownloaderConfig.builder()
-                .apiKey("test-key")
-                .url("http://127.0.0.1:" + server.getAddress().getPort() + "/configured")
-                .build());
-        return torbox;
+        return torboxWithUrl("/configured");
     }
 
     private Torbox newTorbox() {

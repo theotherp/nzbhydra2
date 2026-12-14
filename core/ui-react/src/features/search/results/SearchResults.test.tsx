@@ -7121,10 +7121,12 @@ describe("SearchResults per-row send to downloader", () => {
         );
     }
 
-    it("should show an error icon after a failed send until the next one succeeds", async () => {
+    it("should show an error icon after each failed send until one succeeds, also over the downloaded checkmark", async () => {
         bootstrapWith([{...torbox, defaultCategory: "Use no category"}]);
         const addResponses = [
+            {successful: true, addedIds: [1], missedIds: []},
             {successful: false, message: "Torbox returned error", addedIds: []},
+            {successful: false, message: "Torbox still failing", addedIds: []},
             {successful: true, addedIds: [1], missedIds: []},
         ];
         vi.stubGlobal(
@@ -7139,24 +7141,35 @@ describe("SearchResults per-row send to downloader", () => {
         renderResults(
             <SearchResults data={downloadActionResponse("TORBOX")} />,
         );
+        const row = screen.getByTestId("search-result-row");
         const [button] = sendButtons();
+        const errorIcon = () =>
+            within(button).queryByTestId("result-send-to-downloader-error");
+        const checkmark = () =>
+            within(row).queryByRole("img", {name: "Downloaded"});
 
         fireEvent.click(button);
-
-        expect(
-            await within(button).findByTestId(
-                "result-send-to-downloader-error",
-            ),
-        ).toBeVisible();
-        expect(button).toBeEnabled();
-        expect(await screen.findByText("Torbox returned error")).toBeVisible();
-
-        fireEvent.click(button);
-
         expect(await screen.findByText("Sent to Torbox.")).toBeVisible();
-        expect(
-            within(button).queryByTestId("result-send-to-downloader-error"),
-        ).toBeNull();
+        await waitFor(() => expect(checkmark()).toBeVisible());
+
+        fireEvent.click(button);
+        expect(await screen.findByText("Torbox returned error")).toBeVisible();
+        expect(errorIcon()).toBeVisible();
+        expect(button).toBeEnabled();
+        expect(button).toHaveAccessibleName(
+            "Send to Torbox (last send failed)",
+        );
+        // The checkmark would hide the failure again once the pointer left.
+        expect(checkmark()).not.toBeInTheDocument();
+
+        fireEvent.click(button);
+        expect(await screen.findByText("Torbox still failing")).toBeVisible();
+        expect(errorIcon()).toBeVisible();
+
+        fireEvent.click(button);
+        await waitFor(() => expect(errorIcon()).toBeNull());
+        expect(button).toHaveAccessibleName("Send to Torbox");
+        await waitFor(() => expect(checkmark()).toBeVisible());
     });
 
     it("should show a spinner in place of the downloader icon while a send is running", async () => {
@@ -7200,8 +7213,27 @@ describe("SearchResults per-row send to downloader", () => {
             ).toBeNull(),
         );
         expect(
-            within(button).getByRole("presentation", {hidden: true}),
-        ).toBeInTheDocument();
+            within(button).queryByTestId("result-send-to-downloader-error"),
+        ).toBeNull();
+        // Torbox has no glyph class, so its mark is the decorative image.
+        expect(button.querySelector("img")).not.toBeNull();
+    });
+
+    it("should not show the spinner while the duplicate confirmation is open", async () => {
+        bootstrapWith([sabWithCategory]);
+        vi.stubGlobal("fetch", routedFetch("{}", true));
+        renderResults(<SearchResults data={downloadActionResponse("NZB")} />);
+        const [button] = sendButtons();
+
+        fireEvent.click(button);
+
+        expect(
+            await screen.findByText("Duplicate movie download"),
+        ).toBeVisible();
+        expect(
+            within(button).queryByTestId("result-send-to-downloader-spinner"),
+        ).toBeNull();
+        expect(button).not.toHaveAttribute("aria-busy");
     });
 
     it("should render one send button per enabled compatible downloader, after the direct download", () => {
