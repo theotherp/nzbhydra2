@@ -45,6 +45,14 @@ public class DownloadResultTest {
     }
 
     @Test
+    void shouldRedirectToLinkWithSurroundingWhitespace() {
+        FileDownloadEntity nzbDownloadEntity = new FileDownloadEntity();
+        DownloadResult testee = DownloadResult.createSuccessfulRedirectResult("title", " https://indexer.com/getnzb/abc.nzb&i=1&r=key \n", nzbDownloadEntity);
+
+        assertThat(testee.getAsResponseEntity().getHeaders().getLocation()).hasToString("https://indexer.com/getnzb/abc.nzb&i=1&r=key");
+    }
+
+    @Test
     void shouldCleanMagnetLink() {
         FileDownloadEntity nzbDownloadEntity = new FileDownloadEntity();
         DownloadResult testee = DownloadResult.createSuccessfulRedirectResult("title", "magnet:?xt=urn:btih:738c4612aefe678bf76aa8e2e4fbacf8bd541&dn=Some Guy S06E35.Title.WEB.h264-GROUP", nzbDownloadEntity);

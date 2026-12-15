@@ -3,6 +3,7 @@
 package org.nzbhydra.downloading;
 
 import lombok.Data;
+import org.apache.commons.lang3.StringUtils;
 import org.nzbhydra.config.downloading.DownloadType;
 import org.nzbhydra.springnative.ReflectionMarker;
 import org.slf4j.Logger;
@@ -107,6 +108,8 @@ public class DownloadResult {
     }
 
     public String getCleanedUrl() {
+        //Some indexers return links with surrounding whitespace which URI doesn't accept
+        url = StringUtils.strip(url);
         if (url.startsWith("magnet%3A")) {
             url = URLDecoder.decode(url, StandardCharsets.UTF_8);
         }

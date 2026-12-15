@@ -5,6 +5,7 @@ import com.google.common.base.Strings;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.apache.commons.lang3.StringUtils;
 import org.nzbhydra.NzbHydra;
 import org.nzbhydra.NzbHydraException;
 import org.nzbhydra.config.category.CategoriesConfig;
@@ -524,7 +525,7 @@ public class Newznab extends Indexer<Xml> {
 
     protected SearchResultItem createSearchResultItem(NewznabXmlItem item) throws NzbHydraException {
         SearchResultItem searchResultItem = new SearchResultItem();
-        String link = getEnclosureUrl(item);
+        String link = StringUtils.strip(getEnclosureUrl(item));
         searchResultItem.setLink(link);
 
         String guid = item.getRssGuid().getGuid();
