@@ -16265,6 +16265,12 @@
   "methods":[{"name":"<init>","parameterTypes":[] }]
 },
 {
+  "name":"org.nzbhydra.logging.SensitiveDataRemovingLogstashEncoder",
+  "allPublicConstructors": true,
+  "allPublicMethods": true,
+  "queryAllPublicMethods":true
+},
+{
   "name":"org.nzbhydra.logging.SensitiveDataRemovingPatternLayoutEncoder",
   "queryAllPublicMethods":true,
   "methods": [

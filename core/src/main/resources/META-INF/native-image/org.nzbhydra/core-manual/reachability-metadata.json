@@ -15012,6 +15012,21 @@
       ]
     },
     {
+        "type": "org.nzbhydra.logging.SensitiveDataRemovingLogstashEncoder",
+        "methods": [
+            {
+                "name": "<init>",
+                "parameterTypes": []
+            },
+            {
+                "name": "setIncludeContext",
+                "parameterTypes": [
+                    "boolean"
+                ]
+            }
+        ]
+    },
+      {
       "type": "org.nzbhydra.logging.SensitiveDataRemovingPatternLayoutEncoder",
       "methods": [
         {

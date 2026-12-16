@@ -108,7 +108,7 @@
             <fileNamePattern>${logging.baseFolder}/logs/nzbhydra2-log.json.%d{yyyy-ww}</fileNamePattern>
             <maxHistory>1</maxHistory>
         </rollingPolicy>
-        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+        <encoder class="org.nzbhydra.logging.SensitiveDataRemovingLogstashEncoder">
             <includeContext>false</includeContext>
         </encoder>
 

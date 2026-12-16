@@ -12,3 +12,5 @@
 # a release is built. Never add them to changelog.yaml by hand.
 -   type: "fix"
     text: "Redirected NZB downloads no longer fail when the indexer&apos;s link ends with whitespace."
+-   type: "fix"
+    text: "API keys, passwords and other sensitive data are now also hidden in the JSON log file (which contains the data for the structured log view in the UI)."

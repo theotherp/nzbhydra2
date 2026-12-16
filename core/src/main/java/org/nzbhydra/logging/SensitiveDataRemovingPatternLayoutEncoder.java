@@ -53,8 +53,12 @@ public class SensitiveDataRemovingPatternLayoutEncoder extends PatternLayoutEnco
         return convertToBytes(txt);
     }
 
-    protected String removeSensitiveData(String txt) {
-        if (disabled) {
+    /**
+     * Masks API keys, passwords, usernames and *arr base URLs. Shared by the plain text encoder and
+     * {@link SensitiveDataRemovingLogstashEncoder} so both logs hide the same data.
+     */
+    public static String removeSensitiveData(String txt) {
+        if (disabled || txt == null) {
             return txt;
         }
         txt = QUERY_PARAMETER_PATTERN.matcher(txt).replaceAll("$1$2<$1>");
