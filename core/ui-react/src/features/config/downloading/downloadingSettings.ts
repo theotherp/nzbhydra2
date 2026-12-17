@@ -72,6 +72,7 @@ export const DOWNLOADER_PRESETS: readonly DownloaderPreset[] = [
             iconCssClass: "",
             downloadType: "NZB",
             addPaused: false,
+            removeFinishedDownloads: "NEVER",
             url: "http://nzbget:tegbzn6789@localhost:6789",
         },
     },
@@ -86,6 +87,7 @@ export const DOWNLOADER_PRESETS: readonly DownloaderPreset[] = [
             nzbAccessType: "REDIRECT",
             iconCssClass: "",
             addPaused: false,
+            removeFinishedDownloads: "NEVER",
             downloadType: "NZB",
         },
     },
@@ -222,6 +224,7 @@ export type DownloaderField =
     | "name"
     | "nzbAddingType"
     | "password"
+    | "removeFinishedDownloads"
     | "url"
     | "username";
 
@@ -243,7 +246,8 @@ export function visibleDownloaderFields(
     // Torbox's tags are offered as its categories (#1134).
     fields.push("defaultCategory");
     if (type !== "TORBOX") {
-        fields.push("nzbAddingType", "addPaused");
+        // Removing a Torbox download would delete its files.
+        fields.push("nzbAddingType", "addPaused", "removeFinishedDownloads");
     }
     fields.push("iconCssClass");
     return fields;
@@ -282,6 +286,12 @@ export const FALLBACK_FOR_FAILED_OPTIONS: readonly SettingOption[] = [
 export const NZB_ADDING_TYPE_OPTIONS: readonly SettingOption[] = [
     {label: "Send link", value: "SEND_LINK"},
     {label: "Upload NZB", value: "UPLOAD"},
+];
+
+export const REMOVE_FINISHED_DOWNLOADS_OPTIONS: readonly SettingOption[] = [
+    {label: "Never", value: "NEVER"},
+    {label: "Always", value: "ALWAYS"},
+    {label: "Only when successful", value: "SUCCESSFUL"},
 ];
 
 /**

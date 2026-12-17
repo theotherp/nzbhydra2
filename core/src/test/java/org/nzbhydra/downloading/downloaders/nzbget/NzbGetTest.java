@@ -7,6 +7,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.googlecode.jsonrpc4j.JsonRpcClientException;
 import com.googlecode.jsonrpc4j.JsonRpcHttpClient;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.nzbhydra.config.downloading.DownloaderConfig;
 import org.nzbhydra.downloading.FileDownloadStatus;
 import org.nzbhydra.downloading.downloaders.Downloader;
@@ -25,13 +26,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 class NzbGetTest {
 
@@ -122,6 +120,33 @@ class NzbGetTest {
         assertThat(nzbGet.getDownloadStatusFromDownloaderEntry(entries.get(0), Downloader.StatusCheckType.HISTORY)).isEqualTo(FileDownloadStatus.NZB_ADD_ERROR);
         assertThat(nzbGet.getDownloadStatusFromDownloaderEntry(entries.get(1), Downloader.StatusCheckType.HISTORY)).isEqualTo(FileDownloadStatus.NZB_ADD_REJECTED);
         assertThat(entries.get(1).getNzbName()).isEqualTo("Some title 1");
+    }
+
+    @Test
+    void shouldRemoveHistoryEntryButKeepFiles() throws Throwable {
+        NzbGet nzbGet = new NzbGet(null, null, null, null, null, null, null);
+        JsonRpcHttpClient client = mock(JsonRpcHttpClient.class);
+        when(client.invoke(eq("editqueue"), any(), eq(Boolean.class))).thenReturn(true);
+        ReflectionTestUtils.setField(nzbGet, "client", client);
+
+        nzbGet.removeFromHistory(DownloaderEntry.builder().nzbId("42").nzbName("Some title").build());
+
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(client).invoke(eq("editqueue"), arguments.capture(), eq(Boolean.class));
+        assertThat(arguments.getValue()[0]).isEqualTo("HistoryDelete");
+        assertThat(arguments.getValue()[1]).isEqualTo("");
+        assertThat((int[]) arguments.getValue()[2]).containsExactly(42);
+    }
+
+    @Test
+    void shouldFailRemovalWhenNzbGetDoesNotConfirm() throws Throwable {
+        NzbGet nzbGet = new NzbGet(null, null, null, null, null, null, null);
+        JsonRpcHttpClient client = mock(JsonRpcHttpClient.class);
+        when(client.invoke(eq("editqueue"), any(), eq(Boolean.class))).thenReturn(false);
+        ReflectionTestUtils.setField(nzbGet, "client", client);
+
+        assertThatThrownBy(() -> nzbGet.removeFromHistory(DownloaderEntry.builder().nzbId("42").build()))
+            .isInstanceOf(DownloaderException.class);
     }
 
     @Test

@@ -9,13 +9,16 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.nzbhydra.config.ConfigProvider;
+import org.nzbhydra.config.SearchSource;
 import org.nzbhydra.config.downloading.DownloaderConfig;
+import org.nzbhydra.config.downloading.RemoveFinishedDownloads;
 import org.nzbhydra.downloading.FileDownloadEntity;
 import org.nzbhydra.downloading.FileDownloadStatus;
 import org.nzbhydra.downloading.FileHandler;
 import org.nzbhydra.downloading.IndexerSpecificDownloadExceptions;
 import org.nzbhydra.downloading.downloaders.Downloader.StatusCheckType;
 import org.nzbhydra.downloading.downloadurls.DownloadUrlBuilder;
+import org.nzbhydra.downloading.exceptions.DownloaderException;
 import org.nzbhydra.searching.db.SearchResultEntity;
 import org.nzbhydra.searching.db.SearchResultRepository;
 import org.springframework.context.ApplicationEventPublisher;
@@ -124,6 +127,96 @@ public class DownloaderTest {
         testee.checkForStatusUpdates(Collections.singletonList(downloadEntityMock), StatusCheckType.HISTORY);
 
         verify(downloadEntityMock, never()).getStatus();
+    }
+
+    @Test
+    void shouldNotRemoveFinishedDownloadByDefault() throws Exception {
+        givenFinishedInternalDownload(FileDownloadStatus.CONTENT_DOWNLOAD_SUCCESSFUL);
+
+        testee.checkForStatusUpdates(Collections.singletonList(downloadEntityMock), StatusCheckType.HISTORY);
+
+        verify(testee, never()).removeFromHistory(any());
+    }
+
+    @Test
+    void shouldRemoveFailedDownloadWhenAlwaysRemoving() throws Exception {
+        testee.downloaderConfig.setRemoveFinishedDownloads(RemoveFinishedDownloads.ALWAYS);
+        givenFinishedInternalDownload(FileDownloadStatus.CONTENT_DOWNLOAD_ERROR);
+
+        testee.checkForStatusUpdates(Collections.singletonList(downloadEntityMock), StatusCheckType.HISTORY);
+
+        verify(testee).removeFromHistory(downloaderEntry);
+    }
+
+    @Test
+    void shouldRemoveSuccessfulDownloadWhenOnlyRemovingSuccessful() throws Exception {
+        testee.downloaderConfig.setRemoveFinishedDownloads(RemoveFinishedDownloads.SUCCESSFUL);
+        givenFinishedInternalDownload(FileDownloadStatus.CONTENT_DOWNLOAD_SUCCESSFUL);
+
+        testee.checkForStatusUpdates(Collections.singletonList(downloadEntityMock), StatusCheckType.HISTORY);
+
+        verify(testee).removeFromHistory(downloaderEntry);
+    }
+
+    @Test
+    void shouldKeepFailedOrWarnedDownloadWhenOnlyRemovingSuccessful() throws Exception {
+        testee.downloaderConfig.setRemoveFinishedDownloads(RemoveFinishedDownloads.SUCCESSFUL);
+        givenFinishedInternalDownload(FileDownloadStatus.CONTENT_DOWNLOAD_ERROR);
+        testee.checkForStatusUpdates(Collections.singletonList(downloadEntityMock), StatusCheckType.HISTORY);
+
+        givenFinishedInternalDownload(FileDownloadStatus.CONTENT_DOWNLOAD_WARNING);
+        testee.checkForStatusUpdates(Collections.singletonList(downloadEntityMock), StatusCheckType.HISTORY);
+
+        verify(testee, never()).removeFromHistory(any());
+    }
+
+    @Test
+    void shouldNotRemoveDownloadGrabbedViaApi() throws Exception {
+        testee.downloaderConfig.setRemoveFinishedDownloads(RemoveFinishedDownloads.ALWAYS);
+        givenFinishedInternalDownload(FileDownloadStatus.CONTENT_DOWNLOAD_SUCCESSFUL);
+        when(downloadEntityMock.getAccessSource()).thenReturn(SearchSource.API);
+
+        testee.checkForStatusUpdates(Collections.singletonList(downloadEntityMock), StatusCheckType.HISTORY);
+
+        verify(testee, never()).removeFromHistory(any());
+    }
+
+    @Test
+    void shouldNotRemoveDownloadWhoseStatusDidNotChange() throws Exception {
+        testee.downloaderConfig.setRemoveFinishedDownloads(RemoveFinishedDownloads.ALWAYS);
+        givenFinishedInternalDownload(FileDownloadStatus.CONTENT_DOWNLOAD_SUCCESSFUL);
+        when(downloadEntityMock.getStatus()).thenReturn(FileDownloadStatus.CONTENT_DOWNLOAD_SUCCESSFUL);
+
+        testee.checkForStatusUpdates(Collections.singletonList(downloadEntityMock), StatusCheckType.HISTORY);
+
+        verify(testee, never()).removeFromHistory(any());
+    }
+
+    @Test
+    void shouldUpdateStatusEvenIfRemovalFails() throws Exception {
+        testee.downloaderConfig.setRemoveFinishedDownloads(RemoveFinishedDownloads.ALWAYS);
+        givenFinishedInternalDownload(FileDownloadStatus.CONTENT_DOWNLOAD_SUCCESSFUL);
+        doThrow(new DownloaderException("unreachable")).when(testee).removeFromHistory(any());
+
+        List<FileDownloadEntity> updated = testee.checkForStatusUpdates(Collections.singletonList(downloadEntityMock), StatusCheckType.HISTORY);
+
+        assertThat(updated).containsExactly(downloadEntityMock);
+        verify(downloadEntityMock).setStatus(FileDownloadStatus.CONTENT_DOWNLOAD_SUCCESSFUL);
+    }
+
+    @Test
+    void shouldTreatMissingSettingAsNever() {
+        testee.downloaderConfig.setRemoveFinishedDownloads(null);
+
+        assertThat(testee.downloaderConfig.getRemoveFinishedDownloads()).isEqualTo(RemoveFinishedDownloads.NEVER);
+    }
+
+    private void givenFinishedInternalDownload(FileDownloadStatus finalStatus) throws Exception {
+        when(testee.getHistory(any())).thenReturn(Collections.singletonList(downloaderEntry));
+        when(testee.getDownloadStatusFromDownloaderEntry(any(), any())).thenReturn(finalStatus);
+        doReturn(true).when(testee).isDownloadMatchingDownloaderEntry(any(), any());
+        when(downloadEntityMock.getAccessSource()).thenReturn(SearchSource.INTERNAL);
+        when(downloadEntityMock.getStatus()).thenReturn(FileDownloadStatus.NZB_ADDED);
     }
 
     @Test

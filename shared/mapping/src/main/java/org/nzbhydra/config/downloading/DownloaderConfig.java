@@ -57,6 +57,11 @@ public class DownloaderConfig {
     @HiddenInUI
     private String password;
     private boolean addPaused;
+    /**
+     * Whether downloads sent by NZBHydra are removed from the downloader's history once they're finished.
+     */
+    @Builder.Default
+    private RemoveFinishedDownloads removeFinishedDownloads = RemoveFinishedDownloads.NEVER;
 
     public DownloaderType getDownloaderType() {
         return downloaderType;
@@ -68,6 +73,13 @@ public class DownloaderConfig {
 
     public Optional<String> getExternalUrl() {
         return Optional.ofNullable(Strings.emptyToNull(externalUrl));
+    }
+
+    /**
+     * Configs written before this setting existed don't contain it.
+     */
+    public RemoveFinishedDownloads getRemoveFinishedDownloads() {
+        return removeFinishedDownloads == null ? RemoveFinishedDownloads.NEVER : removeFinishedDownloads;
     }
 
     public Optional<String> getPassword() {

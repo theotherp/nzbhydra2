@@ -2992,6 +2992,8 @@ export interface components {
             username?: string;
             password?: string;
             addPaused?: boolean;
+            /** @enum {string} */
+            removeFinishedDownloads?: "NEVER" | "ALWAYS" | "SUCCESSFUL";
         };
         DownloadingConfig: {
             downloaders?: components["schemas"]["DownloaderConfig"][];

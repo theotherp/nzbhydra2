@@ -309,6 +309,16 @@ public class Sabnzbd extends Downloader {
         return historyEntries;
     }
 
+    @Override
+    protected void removeFromHistory(DownloaderEntry entry) throws DownloaderException {
+        //del_files is not set, so only the history entry is removed and the downloaded files are kept
+        UriComponentsBuilder uriBuilder = getBaseUrl().queryParam("mode", "history").queryParam("name", "delete").queryParam("value", entry.getNzbId());
+        Map<?, ?> response = callSabnzb(uriBuilder.build().encode().toUri(), Map.class);
+        if (response == null || !Boolean.TRUE.equals(response.get("status"))) {
+            throw new DownloaderException("sabnzbd did not confirm the removal. Response: " + response);
+        }
+    }
+
     protected <T> T callSabnzb(URI uri, Class<T> responseType) throws DownloaderException {
         try {
             return restTemplate.getForObject(uri, responseType);

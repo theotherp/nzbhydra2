@@ -8099,6 +8099,10 @@
                     },
                     "addPaused": {
                         "type": "boolean"
+                    },
+                    "removeFinishedDownloads": {
+                        "type": "string",
+                        "enum": ["NEVER", "ALWAYS", "SUCCESSFUL"]
                     }
                 }
             },

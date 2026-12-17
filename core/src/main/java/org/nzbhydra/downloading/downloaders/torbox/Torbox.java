@@ -487,6 +487,14 @@ public class Torbox extends Downloader {
         }
     }
 
+    /**
+     * Not supported: a torbox download is the downloaded content itself, so removing it would delete the files.
+     */
+    @Override
+    protected void removeFromHistory(DownloaderEntry entry) {
+        log.debug("Not removing {} from torbox because that would delete its files", entry.getNzbName());
+    }
+
     @Override
     protected FileDownloadStatus getDownloadStatusFromDownloaderEntry(DownloaderEntry entry, StatusCheckType statusCheckType) {
         if (entry.getStatus() == null) {

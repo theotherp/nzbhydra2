@@ -25,6 +25,7 @@ import org.nzbhydra.config.downloading.DownloadType;
 import org.nzbhydra.config.downloading.DownloaderConfig;
 import org.nzbhydra.downloading.FileHandler;
 import org.nzbhydra.downloading.IndexerSpecificDownloadExceptions;
+import org.nzbhydra.downloading.downloaders.DownloaderEntry;
 import org.nzbhydra.downloading.downloaders.DownloaderStatus;
 import org.nzbhydra.downloading.downloaders.sabnzbd.mapping.QueueResponse;
 import org.nzbhydra.downloading.downloadurls.DownloadUrlBuilder;
@@ -44,7 +45,9 @@ import org.springframework.web.client.RestTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -156,6 +159,43 @@ class SabnzbdTest {
         assertThat(status.getFreeDiskSpaceFormatted()).isEqualTo("122 GB");
         assertThat(status.getFreeIncompleteDiskSpaceFormatted()).isEqualTo("237 GB");
         assertThat(status.isQueueExceedsFreeDiskSpace()).isFalse();
+    }
+
+    @Test
+    void shouldRemoveHistoryEntryButKeepFiles() throws Exception {
+        List<java.net.URI> calledUris = new ArrayList<>();
+        Sabnzbd stubbed = sabnzbdAnswering(Map.of("status", true), calledUris);
+
+        stubbed.removeFromHistory(DownloaderEntry.builder().nzbId("SABnzbd_nzo_abc").nzbName("Some title").build());
+
+        assertThat(calledUris).hasSize(1);
+        assertThat(calledUris.get(0).getQuery())
+            .contains("mode=history", "name=delete", "value=SABnzbd_nzo_abc", "apikey=apikey")
+            .doesNotContain("del_files");
+    }
+
+    @Test
+    void shouldFailRemovalWhenSabnzbdDoesNotConfirm() {
+        Sabnzbd stubbed = sabnzbdAnswering(Map.of("status", false), new ArrayList<>());
+
+        assertThatThrownBy(() -> stubbed.removeFromHistory(DownloaderEntry.builder().nzbId("SABnzbd_nzo_abc").build()))
+            .isInstanceOf(DownloaderException.class);
+    }
+
+    private Sabnzbd sabnzbdAnswering(Map<String, Object> response, List<java.net.URI> calledUris) {
+        Sabnzbd stubbed = new Sabnzbd(null, null, null, null, null, null, requestFactory, null) {
+            @Override
+            @SuppressWarnings("unchecked")
+            protected <T> T callSabnzb(java.net.URI uri, Class<T> responseType) {
+                calledUris.add(uri);
+                return (T) response;
+            }
+        };
+        DownloaderConfig downloaderConfig = new DownloaderConfig();
+        downloaderConfig.setUrl("http://localhost:8080/sabnzbd");
+        downloaderConfig.setApiKey("apikey");
+        stubbed.initialize(downloaderConfig);
+        return stubbed;
     }
 
     @Test

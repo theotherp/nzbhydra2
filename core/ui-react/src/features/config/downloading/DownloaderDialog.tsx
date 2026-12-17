@@ -38,6 +38,7 @@ import {
     type DownloaderValues,
     draftFieldPath,
     NZB_ADDING_TYPE_OPTIONS,
+    REMOVE_FINISHED_DOWNLOADS_OPTIONS,
     visibleDownloaderFields,
 } from "./downloadingSettings";
 
@@ -291,6 +292,16 @@ export function DownloaderDialog({
                                 help="Add NZBs paused"
                                 label="Add paused"
                                 name={draftFieldPath("addPaused")}
+                            />
+                        ) : null}
+                        {shows("removeFinishedDownloads") ? (
+                            <SelectSetting
+                                advanced
+                                help="Remove downloads sent by NZBHydra from the downloader's history once they're finished. Downloaded files are kept. Requires download statuses to be updated."
+                                label="Remove finished downloads"
+                                name={draftFieldPath("removeFinishedDownloads")}
+                                options={REMOVE_FINISHED_DOWNLOADS_OPTIONS}
+                                tooltip="NZBHydra checks the downloader's history every 10 minutes, so a finished download may stay there for a while. Downloads grabbed by other programs via the API (e.g. Sonarr) are never removed because they need the history entry to import the download."
                             />
                         ) : null}
                         {shows("iconCssClass") ? (

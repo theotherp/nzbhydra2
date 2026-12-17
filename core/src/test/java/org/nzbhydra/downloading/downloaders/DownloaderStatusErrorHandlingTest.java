@@ -148,6 +148,10 @@ class DownloaderStatusErrorHandlingTest {
         protected FileDownloadStatus getDownloadStatusFromDownloaderEntry(DownloaderEntry entry, StatusCheckType statusCheckType) {
             return null;
         }
+
+        @Override
+        protected void removeFromHistory(DownloaderEntry entry) {
+        }
     }
 
 }

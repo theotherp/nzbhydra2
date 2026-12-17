@@ -5,6 +5,7 @@ package org.nzbhydra.config.validation;
 import org.nzbhydra.config.BaseConfig;
 import org.nzbhydra.config.downloading.DownloaderConfig;
 import org.nzbhydra.config.downloading.NzbAddingType;
+import org.nzbhydra.config.downloading.RemoveFinishedDownloads;
 import org.nzbhydra.config.indexer.IndexerConfig;
 import org.nzbhydra.downloading.DownloaderType;
 import org.springframework.stereotype.Component;
@@ -32,6 +33,10 @@ public class DownloaderConfigValidator implements ConfigValidator<DownloaderConf
         }
         if (isEnabledWithoutSendLink(newBaseConfig, "nzbfinder", newConfig)) {
             warnings.add("NZB Finder forbids NZBHydra to download NZBs directly. The NZB adding type \"Send link\" will automatically be used for this indexer.");
+        }
+        if (newConfig.isEnabled() && newConfig.getRemoveFinishedDownloads() != RemoveFinishedDownloads.NEVER
+            && (!newBaseConfig.getDownloading().isUpdateStatuses() || !newBaseConfig.getMain().isKeepHistory())) {
+            warnings.add("Downloader \"" + newConfig.getName() + "\" is set to remove finished downloads, but this only works when download statuses are updated and the history is kept.");
         }
         return new ConfigValidationResult(true, false, Collections.emptyList(), warnings);
     }

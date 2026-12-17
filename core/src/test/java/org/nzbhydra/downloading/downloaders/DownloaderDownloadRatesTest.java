@@ -2,10 +2,10 @@ package org.nzbhydra.downloading.downloaders;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.nzbhydra.GenericResponse;
 import org.nzbhydra.config.downloading.DownloadType;
 import org.nzbhydra.downloading.FileDownloadStatus;
 import org.nzbhydra.downloading.exceptions.DownloaderException;
-import org.nzbhydra.GenericResponse;
 
 import java.time.Instant;
 import java.util.Collections;
@@ -98,6 +98,10 @@ class DownloaderDownloadRatesTest {
         @Override
         protected FileDownloadStatus getDownloadStatusFromDownloaderEntry(DownloaderEntry entry, StatusCheckType statusCheckType) {
             return null;
+        }
+
+        @Override
+        protected void removeFromHistory(DownloaderEntry entry) {
         }
     }
 

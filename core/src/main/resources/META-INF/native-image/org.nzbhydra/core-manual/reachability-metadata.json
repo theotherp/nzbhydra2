@@ -13171,6 +13171,9 @@
       "type": "org.nzbhydra.config.downloading.NzbAddingType"
     },
     {
+        "type": "org.nzbhydra.config.downloading.RemoveFinishedDownloads"
+    },
+      {
       "type": "org.nzbhydra.config.emby.EmbyConfig",
       "fields": [
         {

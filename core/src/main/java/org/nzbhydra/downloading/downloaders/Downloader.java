@@ -398,6 +398,9 @@ public abstract class Downloader {
                             download.setStatus(newStatus);
                             updatedDownloads.add(download);
                             logger.info("Updating download status for {} to {}", entry.getNzbName(), newStatus);
+                            if (statusCheckType == StatusCheckType.HISTORY && shouldRemoveFromHistory(download, newStatus)) {
+                                removeFinishedDownload(entry);
+                            }
                         }
                         if (newStatus.isFinal()) {
                             logger.debug(LoggingMarkers.NOTIFICATIONS, "Throwing notification for final download status {} of {}", newStatus, entry.getNzbName());
@@ -424,6 +427,39 @@ public abstract class Downloader {
         }
         return updatedDownloads;
     }
+
+    /**
+     * Whether the finished download is to be removed from the downloader's history, as configured. Only downloads
+     * NZBHydra sent itself are removed: an NZB grabbed via the API was sent by another program (e.g. Sonarr) which
+     * may still need the history entry to import the download.
+     */
+    boolean shouldRemoveFromHistory(FileDownloadEntity download, FileDownloadStatus newStatus) {
+        if (download.getAccessSource() != SearchSource.INTERNAL) {
+            return false;
+        }
+        return switch (downloaderConfig.getRemoveFinishedDownloads()) {
+            case NEVER -> false;
+            case ALWAYS -> newStatus.isFinal();
+            case SUCCESSFUL -> newStatus == FileDownloadStatus.CONTENT_DOWNLOAD_SUCCESSFUL;
+        };
+    }
+
+    private void removeFinishedDownload(DownloaderEntry entry) {
+        try {
+            removeFromHistory(entry);
+            logger.info("Removed finished download {} from {} history", entry.getNzbName(), downloaderConfig.getName());
+        } catch (DownloaderException e) {
+            //The status update must not fail because of this. The download stays in the downloader's history
+            logger.warn("Unable to remove finished download {} from {} history: {}", entry.getNzbName(), downloaderConfig.getName(), e.getMessage());
+        }
+    }
+
+    /**
+     * Removes the entry from the downloader's history. Downloaded files are kept.
+     *
+     * @throws DownloaderException if the downloader could not be reached or did not remove the entry
+     */
+    protected abstract void removeFromHistory(DownloaderEntry entry) throws DownloaderException;
 
     /**
      * Called by a downloader after a status request succeeded so that the next failure is logged again.

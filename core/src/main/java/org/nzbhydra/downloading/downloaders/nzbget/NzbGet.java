@@ -320,6 +320,20 @@ public class NzbGet extends Downloader {
         return queueEntries;
     }
 
+    @Override
+    protected void removeFromHistory(DownloaderEntry entry) throws DownloaderException {
+        //HistoryDelete keeps the downloaded files. NZBGet keeps a hidden record if it needs one for its duplicate check
+        Boolean removed;
+        try {
+            removed = client.invoke("editqueue", new Object[]{"HistoryDelete", "", new int[]{Integer.parseInt(entry.getNzbId())}}, Boolean.class);
+        } catch (Throwable e) {
+            throw new DownloaderException("Error while calling NZBGet", e);
+        }
+        if (!Boolean.TRUE.equals(removed)) {
+            throw new DownloaderException("NZBGet did not confirm the removal");
+        }
+    }
+
     protected ArrayList<LinkedHashMap<String, Object>> callNzbget(String listgroups, Object[] argument) throws DownloaderException {
         try {
             //noinspection unchecked

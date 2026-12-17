@@ -392,6 +392,25 @@ describe("Downloading config tab per-type fields", () => {
         ).toBeNull();
     });
 
+    it("seeds a new SABnzbd entry to never remove finished downloads", async () => {
+        const fetchMock = checkOk();
+        renderDownloading({fetchMock});
+
+        await addFromPreset("SABNZBD");
+
+        expect(
+            screen.getByTestId(
+                "config-setting-downloading-downloaderDraft-removeFinishedDownloads",
+            ),
+        ).toBeVisible();
+        submitDialog();
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(JSON.parse(init.body as string)).toMatchObject({
+            removeFinishedDownloads: "NEVER",
+        });
+    });
+
     it("shows NZBGet's username and password but no API key", async () => {
         renderDownloading({values: configWith({downloaders: [NZBGET]})});
         await openEntry(0);
@@ -438,6 +457,7 @@ describe("Downloading config tab per-type fields", () => {
             "externalUrl",
             "nzbAddingType",
             "addPaused",
+            "removeFinishedDownloads",
         ]) {
             expect(
                 screen.queryByTestId(
@@ -1124,6 +1144,11 @@ describe("Downloading config tab dialog advanced disclosure", () => {
         expect(
             screen.queryByTestId(
                 "config-setting-downloading-downloaderDraft-nzbAddingType",
+            ),
+        ).toBeNull();
+        expect(
+            screen.queryByTestId(
+                "config-setting-downloading-downloaderDraft-removeFinishedDownloads",
             ),
         ).toBeNull();
         expect(
