@@ -11,6 +11,13 @@ export default defineConfig({
         global: "globalThis",
     },
     plugins: [react(), devBackendPlugin()],
+    server: {
+        // Vite's default host "localhost" resolves to ::1 first on this kind
+        // of system, so the dev server listened on IPv6 only and
+        // http://127.0.0.1:5173 was refused. Binding IPv4 loopback keeps
+        // localhost working too, since browsers fall back to 127.0.0.1.
+        host: "127.0.0.1",
+    },
     build: {
         outDir: process.env.VITE_OUT_DIR ?? "dist",
         emptyOutDir: true,
