@@ -1,3 +1,15 @@
+### v9.6.0 (2026-12-21)
+
+**Fix** Redirected NZB downloads no longer fail when the indexer&apos;s link ends with whitespace.
+
+**Fix** API keys, passwords and other sensitive data are now also hidden in the JSON log file (which contains the data for the structured log view in the UI).
+
+**Note** The Torbox cache mark only works for torrent results whose indexer sends an infohash or a magnet link. Many private trackers behind Jackett or Prowlarr send neither. Usenet results are not checked. See <a href="https://github.com/theotherp/nzbhydra2/issues/1136">#1136</a>
+
+**Feature** SABnzbd and NZBGet downloaders can remove downloads sent by NZBHydra from their history once finished: always or only when successful.
+
+
+
 ### v9.5.0 (2026-12-14)
 
 **Fix** Clicking a column header in the search results no longer removes the sort, which left results with more than one page loaded out of order. See <a href="https://github.com/theotherp/nzbhydra2/issues/1124">#1124</a>

@@ -10,11 +10,3 @@
 #
 # misc/build_and_release.py moves these entries into core/src/main/resources/changelog.yaml when
 # a release is built. Never add them to changelog.yaml by hand.
--   type: "fix"
-    text: "Redirected NZB downloads no longer fail when the indexer&apos;s link ends with whitespace."
--   type: "fix"
-    text: "API keys, passwords and other sensitive data are now also hidden in the JSON log file (which contains the data for the structured log view in the UI)."
--   type: "note"
-    text: "The Torbox cache mark only works for torrent results whose indexer sends an infohash or a magnet link. Many private trackers behind Jackett or Prowlarr send neither. Usenet results are not checked. See #1136"
--   type: "feature"
-    text: "SABnzbd and NZBGet downloaders can remove downloads sent by NZBHydra from their history once finished: always or only when successful."

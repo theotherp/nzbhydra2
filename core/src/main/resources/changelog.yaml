@@ -2,6 +2,18 @@
 # These are for the user and should not be too technical and focus on what changes for them.
 # Released versions only. Do not add entries by hand: write them to changelog-unreleased.yaml,
 # misc/build_and_release.py moves them here when a release is built.
+-   version: "v9.6.0"
+    date: "2026-12-21"
+    final: true
+    changes:
+      -   type: "fix"
+          text: "Redirected NZB downloads no longer fail when the indexer&apos;s link ends with whitespace."
+      -   type: "fix"
+          text: "API keys, passwords and other sensitive data are now also hidden in the JSON log file (which contains the data for the structured log view in the UI)."
+      -   type: "note"
+          text: "The Torbox cache mark only works for torrent results whose indexer sends an infohash or a magnet link. Many private trackers behind Jackett or Prowlarr send neither. Usenet results are not checked. See #1136"
+      -   type: "feature"
+          text: "SABnzbd and NZBGet downloaders can remove downloads sent by NZBHydra from their history once finished: always or only when successful."
 -   version: "v9.5.0"
     date: "2026-12-14"
     final: true
