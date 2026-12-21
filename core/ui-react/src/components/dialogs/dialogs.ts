@@ -28,8 +28,21 @@ export type Confirmation = {
     title: string;
 };
 
+/**
+ * A confirmation that also asks for a line of text. The confirm button stays
+ * disabled until the text is non-blank.
+ */
+export type Prompt = Omit<Confirmation, "denyLabel" | "variant"> & {
+    inputLabel: string;
+};
+
+export type PromptResult =
+    | {result: "confirmed"; value: string}
+    | {result: "cancelled"};
+
 export type DialogContextValue = {
     confirm: (confirmation: Confirmation) => Promise<DialogResult>;
+    prompt: (prompt: Prompt) => Promise<PromptResult>;
 };
 
 export const DialogContext = createContext<DialogContextValue | null>(null);

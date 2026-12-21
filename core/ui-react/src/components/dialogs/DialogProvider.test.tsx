@@ -3,7 +3,7 @@ import {StrictMode, useEffect} from "react";
 import {describe, expect, it, vi} from "vitest";
 
 import {DialogProvider} from "./DialogProvider";
-import {useDialogs, type Confirmation} from "./dialogs";
+import {useDialogs, type Confirmation, type PromptResult} from "./dialogs";
 
 function ConfirmationTrigger({onResult}: {onResult: (result: string) => void}) {
     const dialogs = useDialogs();
@@ -25,7 +25,145 @@ function ConfirmationTrigger({onResult}: {onResult: (result: string) => void}) {
     );
 }
 
+function PromptTrigger({onResult}: {onResult: (result: PromptResult) => void}) {
+    const dialogs = useDialogs();
+
+    return (
+        <button
+            onClick={async () => {
+                onResult(
+                    await dialogs.prompt({
+                        message: "Why send it again?",
+                        title: "Already downloaded",
+                        details: ["On disk at /movies"],
+                        inputLabel: "Reason",
+                        confirmLabel: "Send anyway",
+                    }),
+                );
+            }}
+            type="button"
+        >
+            Send
+        </button>
+    );
+}
+
 describe("DialogProvider", () => {
+    it("should return the trimmed text of a prompt and require it before confirming", async () => {
+        const onResult = vi.fn();
+        render(
+            <DialogProvider>
+                <PromptTrigger onResult={onResult} />
+            </DialogProvider>,
+        );
+
+        fireEvent.click(screen.getByRole("button", {name: "Send"}));
+
+        expect(
+            screen.getByRole("dialog", {name: "Already downloaded"}),
+        ).toBeInTheDocument();
+        expect(screen.getByText("On disk at /movies")).toBeInTheDocument();
+        const sendAnyway = screen.getByRole("button", {name: "Send anyway"});
+        expect(sendAnyway).toBeDisabled();
+        const reason = screen.getByRole("textbox", {name: "Reason"});
+        fireEvent.change(reason, {target: {value: "   "}});
+        expect(sendAnyway).toBeDisabled();
+        fireEvent.change(reason, {target: {value: "  better quality "}});
+        expect(sendAnyway).toBeEnabled();
+
+        fireEvent.click(sendAnyway);
+
+        await vi.waitFor(() =>
+            expect(onResult).toHaveBeenCalledWith({
+                result: "confirmed",
+                value: "better quality",
+            }),
+        );
+    });
+
+    it("should keep the dialog's content while it fades out", async () => {
+        const onResult = vi.fn();
+        render(
+            <DialogProvider>
+                <PromptTrigger onResult={onResult} />
+            </DialogProvider>,
+        );
+
+        fireEvent.click(screen.getByRole("button", {name: "Send"}));
+        fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+
+        await vi.waitFor(() =>
+            expect(onResult).toHaveBeenCalledWith({result: "cancelled"}),
+        );
+        // Answered, but still mounted for its exit transition
+        expect(
+            screen.getByText("On disk at /movies", {ignore: false}),
+        ).toBeInTheDocument();
+        expect(screen.getByText("Already downloaded")).toBeInTheDocument();
+    });
+
+    it("should render repeated details without key collisions", () => {
+        const consoleError = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => undefined);
+        function RepeatTrigger() {
+            const dialogs = useDialogs();
+            return (
+                <button
+                    onClick={() => {
+                        void dialogs.confirm({
+                            message: "Repeated",
+                            title: "Repeated",
+                            details: ["Same line", "Same line"],
+                        });
+                    }}
+                    type="button"
+                >
+                    Open
+                </button>
+            );
+        }
+        render(
+            <DialogProvider>
+                <RepeatTrigger />
+            </DialogProvider>,
+        );
+
+        fireEvent.click(screen.getByRole("button", {name: "Open"}));
+
+        expect(screen.getAllByText("Same line")).toHaveLength(2);
+        expect(
+            consoleError.mock.calls.some((call) =>
+                String(call[0]).includes("same key"),
+            ),
+        ).toBe(false);
+        consoleError.mockRestore();
+    });
+
+    it("should cancel a prompt without its text and start the next one empty", async () => {
+        const onResult = vi.fn();
+        render(
+            <DialogProvider>
+                <PromptTrigger onResult={onResult} />
+            </DialogProvider>,
+        );
+
+        fireEvent.click(screen.getByRole("button", {name: "Send"}));
+        fireEvent.change(screen.getByRole("textbox", {name: "Reason"}), {
+            target: {value: "typed"},
+        });
+        fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+        await vi.waitFor(() =>
+            expect(onResult).toHaveBeenCalledWith({result: "cancelled"}),
+        );
+        await vi.waitFor(() =>
+            expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+        );
+
+        fireEvent.click(screen.getByRole("button", {name: "Send"}));
+        expect(screen.getByRole("textbox", {name: "Reason"})).toHaveValue("");
+    });
+
     it("should expose an accessible confirmation dialog and return a typed result", async () => {
         const onResult = vi.fn();
         render(

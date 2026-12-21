@@ -8,8 +8,7 @@ import org.nzbhydra.GenericResponse;
 import org.nzbhydra.config.ConfigProvider;
 import org.nzbhydra.config.downloading.DownloaderConfig;
 import org.nzbhydra.downloading.AddFilesRequest;
-import org.nzbhydra.downloading.DuplicateMovieDownloadCheckResponse;
-import org.nzbhydra.downloading.DuplicateMovieDownloadService;
+import org.nzbhydra.downloading.check.DownloadCheckService;
 import org.nzbhydra.downloading.downloaders.torbox.Torbox;
 import org.nzbhydra.downloading.exceptions.DownloaderException;
 import org.nzbhydra.searching.DemoDataProvider;
@@ -51,7 +50,7 @@ public class DownloaderWeb {
     private DemoDataProvider demoDataProvider;
 
     @Autowired
-    private DuplicateMovieDownloadService duplicateMovieDownloadService;
+    private DownloadCheckService downloadCheckService;
 
     @Secured({"ROLE_ADMIN"})
     @PostMapping(value = "/internalapi/downloader/checkConnection", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -68,22 +67,21 @@ public class DownloaderWeb {
     @Secured({"ROLE_USER"})
     @PutMapping(value = "/internalapi/downloader/addNzbs", produces = MediaType.APPLICATION_JSON_VALUE)
     public AddNzbsResponse addNzb(@RequestBody AddFilesRequest addNzbsRequest, Principal principal) {
-        duplicateMovieDownloadService.logReasonIfEntered(addNzbsRequest, principal);
-        if (DemoModeWeb.isDemoModeActive(principal)) {
-            logger.info("Demo mode active, returning mock download response");
-            return demoDataProvider.generateDownloadResponse(addNzbsRequest);
+        boolean successful = false;
+        try {
+            AddNzbsResponse response;
+            if (DemoModeWeb.isDemoModeActive(principal)) {
+                logger.info("Demo mode active, returning mock download response");
+                response = demoDataProvider.generateDownloadResponse(addNzbsRequest);
+            } else {
+                Downloader downloader = downloaderProvider.getDownloaderByName(addNzbsRequest.getDownloaderName());
+                response = downloader.addBySearchResultIds(addNzbsRequest.getSearchResults(), addNzbsRequest.getCategory());
+            }
+            successful = response != null && response.isSuccessful();
+            return response;
+        } finally {
+            downloadCheckService.onDownloadSent(addNzbsRequest, principal, successful);
         }
-        Downloader downloader = downloaderProvider.getDownloaderByName(addNzbsRequest.getDownloaderName());
-        return downloader.addBySearchResultIds(addNzbsRequest.getSearchResults(), addNzbsRequest.getCategory());
-    }
-
-    @Secured({"ROLE_USER"})
-    @PutMapping(value = "/internalapi/downloader/checkDuplicateMovieDownload", produces = MediaType.APPLICATION_JSON_VALUE)
-    public DuplicateMovieDownloadCheckResponse checkDuplicateMovieDownload(@RequestBody AddFilesRequest addNzbsRequest, Principal principal) {
-        if (DemoModeWeb.isDemoModeActive(principal)) {
-            return new DuplicateMovieDownloadCheckResponse(false);
-        }
-        return duplicateMovieDownloadService.checkIfReasonIsRequired(addNzbsRequest, principal);
     }
 
     @Secured({"ROLE_USER"})

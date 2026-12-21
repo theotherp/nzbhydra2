@@ -19,6 +19,8 @@ export type AddFilesRequest = {
     }>;
     category: string | null;
     reason: string | null;
+    /** Set when the user confirmed sending after a download check. */
+    checkId: string | null;
 };
 // FM-128: every download action's `addedIds`/`missedIds` is a
 // `Collection<Long>` of search-result ids server-side
@@ -54,7 +56,27 @@ const actionResponseSchema = z.object({
 });
 const categoriesSchema = z.array(z.string().min(1));
 const infohashesSchema = z.array(z.string());
-const duplicateResponseSchema = z.object({reasonRequired: z.boolean()});
+const downloadCheckSchema = z.object({
+    checkId: z
+        .string()
+        .min(1)
+        .nullish()
+        .transform((value) => value ?? null),
+    findings: z
+        .array(
+            z.object({
+                resultTitle: z
+                    .string()
+                    .min(1)
+                    .nullish()
+                    .transform((value) => value ?? null),
+                message: z.string().min(1),
+            }),
+        )
+        .nullish()
+        .transform((value) => value ?? []),
+});
+export type DownloadCheck = z.infer<typeof downloadCheckSchema>;
 const zipResponseSchema = actionResponseSchema
     .extend({
         zipFilepath: z
@@ -121,6 +143,7 @@ export function addFilesRequest(
         downloaderName: downloader.name,
         category,
         reason,
+        checkId: null,
         searchResults: results.map((result) => ({
             searchResultId: downloadId(result),
             originalCategory: result.originalCategory,
@@ -277,15 +300,30 @@ export async function cachedInfohashes(
     );
 }
 
-export async function requiresDuplicateReason(
+/**
+ * Asks the server whether the results should be sent without asking the user.
+ * Findings (a movie downloaded recently, a release already on disk) come with a
+ * `checkId`, which the confirmed `addNzbs` request or the abort must carry.
+ */
+export async function checkDownload(
     transport: ApiTransport,
     request: AddFilesRequest,
-): Promise<boolean> {
+): Promise<DownloadCheck> {
     const response = await transport.request<unknown>(
-        "internalapi/downloader/checkDuplicateMovieDownload",
+        "internalapi/downloadcheck",
         {method: "PUT", json: request},
     );
-    return validate(duplicateResponseSchema, response).reasonRequired;
+    return validate(downloadCheckSchema, response);
+}
+
+export async function abortDownloadCheck(
+    transport: ApiTransport,
+    checkId: string,
+): Promise<void> {
+    await transport.request<unknown>(
+        `internalapi/downloadcheck/${encodeURIComponent(checkId)}/abort`,
+        {method: "PUT"},
+    );
 }
 
 export async function sendToDownloader(

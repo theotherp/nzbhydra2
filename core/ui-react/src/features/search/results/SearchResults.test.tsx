@@ -1522,7 +1522,7 @@ describe("SearchResults", () => {
                 }),
             )
             .mockResolvedValueOnce(
-                new Response(JSON.stringify({reasonRequired: false}), {
+                new Response(JSON.stringify({checkId: null, findings: []}), {
                     headers: {"Content-Type": "application/json"},
                 }),
             )
@@ -1609,7 +1609,7 @@ describe("SearchResults", () => {
         ).toBeChecked();
     });
 
-    it("should confirm duplicate downloader sends before causing the send side effect", async () => {
+    it("should ask for a reason before sending results the download check found", async () => {
         window.__NZBHYDRA_BOOTSTRAP__ = {
             baseUrl: "/",
             safeConfig: {
@@ -1628,9 +1628,15 @@ describe("SearchResults", () => {
                 }),
             )
             .mockResolvedValueOnce(
-                new Response(JSON.stringify({reasonRequired: true}), {
-                    headers: {"Content-Type": "application/json"},
-                }),
+                new Response(
+                    JSON.stringify({
+                        checkId: "check-1",
+                        findings: [{message: "The Matrix (1999) is on disk"}],
+                    }),
+                    {
+                        headers: {"Content-Type": "application/json"},
+                    },
+                ),
             )
             .mockResolvedValueOnce(
                 new Response(
@@ -1661,15 +1667,24 @@ describe("SearchResults", () => {
         );
         expect(
             await screen.findByRole("dialog", {
-                name: "Duplicate movie download",
+                name: "Already downloaded",
             }),
         ).toBeVisible();
+        expect(screen.getByText("The Matrix (1999) is on disk")).toBeVisible();
         expect(fetchImplementation).toHaveBeenCalledTimes(2);
-        fireEvent.click(screen.getByRole("button", {name: "Send"}));
+        const sendAnyway = screen.getByRole("button", {name: "Send anyway"});
+        expect(sendAnyway).toBeDisabled();
+        fireEvent.change(screen.getByRole("textbox", {name: "Reason"}), {
+            target: {value: "better quality"},
+        });
+        fireEvent.click(sendAnyway);
         await vi.waitFor(() =>
             expect(fetchImplementation).toHaveBeenCalledTimes(3),
         );
         expect(fetchImplementation.mock.calls[2][0]).toMatch(/addNzbs$/);
+        expect(
+            JSON.parse(String(fetchImplementation.mock.calls[2][1].body)),
+        ).toMatchObject({reason: "better quality", checkId: "check-1"});
     });
 
     // FM-114: the bulk send resolves an unset category choice to the
@@ -1739,7 +1754,7 @@ describe("SearchResults", () => {
 
     // The duplicate probe deliberately carries `null` (legacy built its own
     // request with an explicit null category, and the server's
-    // `checkDuplicateMovieDownload` expects that); only the add request
+    // `internalapi/downloadcheck` expects that); only the add request
     // carries the resolved category.
     it("should keep the duplicate-download probe free of the resolved category", async () => {
         const request = await bulkSendCategoryRequest({
@@ -1778,9 +1793,9 @@ describe("SearchResults", () => {
                         new Response("API Key Incorrect", {status: 403}),
                     );
                 }
-                if (target.includes("checkDuplicateMovieDownload")) {
+                if (target.includes("internalapi/downloadcheck")) {
                     return Promise.resolve(
-                        jsonResponse({reasonRequired: false}),
+                        jsonResponse({checkId: null, findings: []}),
                     );
                 }
                 return Promise.resolve(
@@ -2433,7 +2448,7 @@ describe("SearchResults", () => {
         expect(screen.getByRole("img", {name: "Downloaded"})).toBeVisible();
     });
 
-    it("should preserve state and avoid sending when duplicate confirmation is cancelled", async () => {
+    it("should preserve state, abort the check and avoid sending when the download check prompt is cancelled", async () => {
         window.__NZBHYDRA_BOOTSTRAP__ = {
             baseUrl: "/",
             safeConfig: {
@@ -2448,9 +2463,15 @@ describe("SearchResults", () => {
                 }),
             )
             .mockResolvedValueOnce(
-                new Response(JSON.stringify({reasonRequired: true}), {
-                    headers: {"Content-Type": "application/json"},
-                }),
+                new Response(
+                    JSON.stringify({
+                        checkId: "check-1",
+                        findings: [{message: "The Matrix (1999) is on disk"}],
+                    }),
+                    {
+                        headers: {"Content-Type": "application/json"},
+                    },
+                ),
             );
         vi.stubGlobal("fetch", fetchImplementation);
         renderResults(
@@ -2474,7 +2495,12 @@ describe("SearchResults", () => {
             screen.getByRole("button", {name: "Send selected to downloader"}),
         );
         fireEvent.click(await screen.findByRole("button", {name: "Cancel"}));
-        expect(fetchImplementation).toHaveBeenCalledTimes(2);
+        await vi.waitFor(() =>
+            expect(fetchImplementation).toHaveBeenCalledTimes(3),
+        );
+        expect(fetchImplementation.mock.calls[2][0]).toMatch(
+            /internalapi\/downloadcheck\/check-1\/abort$/,
+        );
         await vi.waitFor(() =>
             expect(
                 screen.getByRole("checkbox", {name: "Select Movie"}),
@@ -2540,7 +2566,7 @@ describe("SearchResults", () => {
                 }),
             )
             .mockResolvedValueOnce(
-                new Response(JSON.stringify({reasonRequired: false}), {
+                new Response(JSON.stringify({checkId: null, findings: []}), {
                     headers: {"Content-Type": "application/json"},
                 }),
             )
@@ -7079,14 +7105,31 @@ describe("SearchResults per-row send to downloader", () => {
     // Routed by URL rather than by call order: the bulk bar fetches the first
     // downloader's categories on mount, so a positional mock would make every
     // assertion below depend on when that unrelated request lands.
-    function routedFetch(addNzbsBody: string, reasonRequired = false) {
+    function routedFetch(addNzbsBody: string, withFindings = false) {
         return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
             (url) => {
                 if (url.endsWith("/categories")) {
                     return Promise.resolve(jsonResponse([]));
                 }
-                if (url.includes("checkDuplicateMovieDownload")) {
-                    return Promise.resolve(jsonResponse({reasonRequired}));
+                if (url.endsWith("/abort")) {
+                    return Promise.resolve(new Response(null, {status: 200}));
+                }
+                if (url.includes("internalapi/downloadcheck")) {
+                    return Promise.resolve(
+                        jsonResponse(
+                            withFindings
+                                ? {
+                                      checkId: "check-1",
+                                      findings: [
+                                          {
+                                              message:
+                                                  "The Matrix (1999) is on disk",
+                                          },
+                                      ],
+                                  }
+                                : {checkId: null, findings: []},
+                        ),
+                    );
                 }
                 if (url.includes("addNzbs")) {
                     return Promise.resolve(
@@ -7318,7 +7361,7 @@ describe("SearchResults per-row send to downloader", () => {
         expect(button.querySelector("img")).not.toBeNull();
     });
 
-    it("should not show the spinner while the duplicate confirmation is open", async () => {
+    it("should not show the spinner while the download check prompt is open", async () => {
         bootstrapWith([sabWithCategory]);
         vi.stubGlobal("fetch", routedFetch("{}", true));
         renderResults(<SearchResults data={downloadActionResponse("NZB")} />);
@@ -7326,9 +7369,7 @@ describe("SearchResults per-row send to downloader", () => {
 
         fireEvent.click(button);
 
-        expect(
-            await screen.findByText("Duplicate movie download"),
-        ).toBeVisible();
+        expect(await screen.findByText("Already downloaded")).toBeVisible();
         expect(
             within(button).queryByTestId("result-send-to-downloader-spinner"),
         ).toBeNull();
@@ -7688,6 +7729,7 @@ describe("SearchResults per-row send to downloader", () => {
             // cases below cover the downloader that has none.
             category: "Movies HD",
             reason: null,
+            checkId: null,
             searchResults: [
                 {
                     searchResultId: "1",
@@ -7698,7 +7740,7 @@ describe("SearchResults per-row send to downloader", () => {
         });
         // The duplicate probe still carries no category.
         const [, probeInit] = fetchImplementation.mock.calls.find(([url]) =>
-            String(url).includes("checkDuplicateMovieDownload"),
+            String(url).includes("internalapi/downloadcheck"),
         ) as [string, RequestInit];
         expect(requestCategory(probeInit)).toBeNull();
         const row = screen.getByTestId("search-result-row");
@@ -7725,8 +7767,10 @@ describe("SearchResults per-row send to downloader", () => {
             if (url.endsWith("/categories")) {
                 return Promise.resolve(jsonResponse(["movies", "tv"]));
             }
-            if (url.includes("checkDuplicateMovieDownload")) {
-                return Promise.resolve(jsonResponse({reasonRequired: false}));
+            if (url.includes("internalapi/downloadcheck")) {
+                return Promise.resolve(
+                    jsonResponse({checkId: null, findings: []}),
+                );
             }
             if (url.includes("addNzbs")) {
                 return Promise.resolve(
@@ -7902,19 +7946,17 @@ describe("SearchResults per-row send to downloader", () => {
         ).toBe(false);
     });
 
-    it("should send nothing when the duplicate confirmation is cancelled", async () => {
+    it("should send nothing when the download check prompt is cancelled", async () => {
         bootstrapWith([sabWithCategory]);
         const fetchImplementation = routedFetch("{}", true);
         vi.stubGlobal("fetch", fetchImplementation);
         renderResults(<SearchResults data={downloadActionResponse("NZB")} />);
         fireEvent.click(sendButtons()[0]);
-        expect(
-            await screen.findByText("Duplicate movie download"),
-        ).toBeVisible();
+        expect(await screen.findByText("Already downloaded")).toBeVisible();
         fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
         await vi.waitFor(() =>
             expect(
-                screen.queryByText("Duplicate movie download"),
+                screen.queryByText("Already downloaded"),
             ).not.toBeInTheDocument(),
         );
         expect(
@@ -10151,7 +10193,7 @@ async function bulkSendCategoryRequest({
     const fetchImplementation = vi
         .fn()
         .mockResolvedValueOnce(jsonResponse(fetchedCategories))
-        .mockResolvedValueOnce(jsonResponse({reasonRequired: false}))
+        .mockResolvedValueOnce(jsonResponse({checkId: null, findings: []}))
         .mockResolvedValueOnce(jsonResponse({successful: true, addedIds: [1]}));
     const select = await renderCategorySelect({
         defaultCategory,
@@ -10170,7 +10212,7 @@ async function bulkSendCategoryRequest({
         expect(fetchImplementation).toHaveBeenCalledTimes(3),
     );
     expect(fetchImplementation.mock.calls[1][0]).toMatch(
-        /checkDuplicateMovieDownload$/,
+        /internalapi\/downloadcheck$/,
     );
     expect(fetchImplementation.mock.calls[2][0]).toMatch(/addNzbs$/);
     return {
@@ -10191,8 +10233,8 @@ function liveDownloaderFetch(): (url: RequestInfo | URL) => Promise<Response> {
         if (target.includes("/categories")) {
             return Promise.resolve(jsonResponse([]));
         }
-        if (target.includes("checkDuplicateMovieDownload")) {
-            return Promise.resolve(jsonResponse({reasonRequired: false}));
+        if (target.includes("internalapi/downloadcheck")) {
+            return Promise.resolve(jsonResponse({checkId: null, findings: []}));
         }
         return Promise.resolve(jsonResponse({successful: true, addedIds: [1]}));
     };

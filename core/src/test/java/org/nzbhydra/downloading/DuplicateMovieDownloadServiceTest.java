@@ -49,7 +49,7 @@ class DuplicateMovieDownloadServiceTest {
     }
 
     @Test
-    void shouldRequireReasonWhenLatestMatchingMovieDownloadDidNotFail() {
+    void shouldDetectDuplicateWhenLatestMatchingMovieDownloadDidNotFail() {
         SearchEntity currentSearch = movieSearch("123", "Avengers", null);
         SearchEntity recentSearch = movieSearch("123", null, "different query");
 
@@ -60,13 +60,13 @@ class DuplicateMovieDownloadServiceTest {
 
         mockRepositories(currentResult, recentDownload, currentSearch, recentSearch);
 
-        DuplicateMovieDownloadCheckResponse response = testee.checkIfReasonIsRequired(requestFor(currentResult), principal);
+        boolean isDuplicate = testee.isRecentDuplicate(requestFor(currentResult), principal);
 
-        assertThat(response.isReasonRequired()).isTrue();
+        assertThat(isDuplicate).isTrue();
     }
 
     @Test
-    void shouldRequireReasonForCompositeDownloadIdentifier() {
+    void shouldDetectDuplicateForCompositeDownloadIdentifier() {
         SearchEntity currentSearch = movieSearch("123", "Avengers", null);
         SearchEntity recentSearch = movieSearch("123", null, "different query");
         SearchResultEntity currentResult = searchResult(1L, 11);
@@ -77,11 +77,11 @@ class DuplicateMovieDownloadServiceTest {
         AddFilesRequest request = requestFor(currentResult);
         request.getSearchResults().get(0).setSearchResultId("1.99");
 
-        assertThat(testee.checkIfReasonIsRequired(request, principal).isReasonRequired()).isTrue();
+        assertThat(testee.isRecentDuplicate(request, principal)).isTrue();
     }
 
     @Test
-    void shouldNotRequireReasonWhenLatestMatchingMovieDownloadFailed() {
+    void shouldNotDetectDuplicateWhenLatestMatchingMovieDownloadFailed() {
         SearchEntity currentSearch = movieSearch("123", "Avengers", null);
         SearchEntity latestFailedSearch = movieSearch("123", null, "ignored");
         SearchEntity olderSuccessfulSearch = movieSearch("123", null, "ignored");
@@ -102,13 +102,13 @@ class DuplicateMovieDownloadServiceTest {
                 indexerSearchEntity(13, olderSuccessfulSearch)
         ));
 
-        DuplicateMovieDownloadCheckResponse response = testee.checkIfReasonIsRequired(requestFor(currentResult), principal);
+        boolean isDuplicate = testee.isRecentDuplicate(requestFor(currentResult), principal);
 
-        assertThat(response.isReasonRequired()).isFalse();
+        assertThat(isDuplicate).isFalse();
     }
 
     @Test
-    void shouldRequireReasonWhenRecentMovieSearchQueryMatchesTitle() {
+    void shouldDetectDuplicateWhenRecentMovieSearchQueryMatchesTitle() {
         SearchEntity currentSearch = movieSearch(null, "The Matrix", null);
         SearchEntity recentSearch = movieSearch(null, null, "The Matrix");
 
@@ -119,13 +119,13 @@ class DuplicateMovieDownloadServiceTest {
 
         mockRepositories(currentResult, recentDownload, currentSearch, recentSearch);
 
-        DuplicateMovieDownloadCheckResponse response = testee.checkIfReasonIsRequired(requestFor(currentResult), principal);
+        boolean isDuplicate = testee.isRecentDuplicate(requestFor(currentResult), principal);
 
-        assertThat(response.isReasonRequired()).isTrue();
+        assertThat(isDuplicate).isTrue();
     }
 
     @Test
-    void shouldRequireReasonWhenGenericSearchQueryContainsRecentlyDownloadedMovieTitle() {
+    void shouldDetectDuplicateWhenGenericSearchQueryContainsRecentlyDownloadedMovieTitle() {
         SearchEntity currentSearch = genericSearch("Interstellar 2014 2160p");
         SearchEntity recentSearch = movieSearch("157336", "Interstellar", null);
 
@@ -136,9 +136,9 @@ class DuplicateMovieDownloadServiceTest {
 
         mockRepositories(currentResult, recentDownload, currentSearch, recentSearch);
 
-        DuplicateMovieDownloadCheckResponse response = testee.checkIfReasonIsRequired(requestFor(currentResult), principal);
+        boolean isDuplicate = testee.isRecentDuplicate(requestFor(currentResult), principal);
 
-        assertThat(response.isReasonRequired()).isTrue();
+        assertThat(isDuplicate).isTrue();
     }
 
     private void mockRepositories(SearchResultEntity currentResult, FileDownloadEntity recentDownload, SearchEntity currentSearch, SearchEntity recentSearch) {
@@ -150,7 +150,7 @@ class DuplicateMovieDownloadServiceTest {
 
     private AddFilesRequest requestFor(SearchResultEntity searchResult) {
         AddFilesRequest.SearchResult result = new AddFilesRequest.SearchResult(String.valueOf(searchResult.getHash()), null, null);
-        return new AddFilesRequest("downloader", List.of(result), null, null);
+        return new AddFilesRequest("downloader", List.of(result), null, null, null);
     }
 
     private SearchEntity movieSearch(String tmdbId, String title, String query) {

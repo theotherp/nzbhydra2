@@ -14,7 +14,8 @@ import org.nzbhydra.config.mediainfo.MediaIdType;
 import org.nzbhydra.config.validation.ConfigValidationResult;
 import org.nzbhydra.downloading.AddFilesRequest;
 import org.nzbhydra.downloading.DownloaderType;
-import org.nzbhydra.downloading.DuplicateMovieDownloadCheckResponse;
+import org.nzbhydra.downloading.DownloadCheckFinding;
+import org.nzbhydra.downloading.DownloadCheckResponse;
 import org.nzbhydra.downloading.downloaders.AddNzbsResponse;
 import org.nzbhydra.mapping.newznab.ActionAttribute;
 import org.nzbhydra.mapping.newznab.xml.NewznabXmlItem;
@@ -125,14 +126,17 @@ public class DownloaderIntegrationSystemTest {
         String firstIdentifier = searchMovieGuid();
         AddFilesRequest firstRequest = addRequest(firstIdentifier, "Movies", null);
 
-        assertThat(hydraClient.put("/internalapi/downloader/checkDuplicateMovieDownload", firstRequest)
-                .as(DuplicateMovieDownloadCheckResponse.class).isReasonRequired()).isFalse();
+        DownloadCheckResponse firstCheck = hydraClient.put("/internalapi/downloadcheck", firstRequest).as(DownloadCheckResponse.class);
+        assertThat(firstCheck.getFindings()).isEmpty();
+        assertThat(firstCheck.getCheckId()).isNull();
         assertThat(hydraClient.put("/internalapi/downloader/addNzbs", firstRequest).as(AddNzbsResponse.class).isSuccessful()).isTrue();
 
         String followUpIdentifier = searchMovieGuid();
         AddFilesRequest followUpRequest = addRequest(followUpIdentifier, "Movies", "duplicate-reason-" + UUID.randomUUID());
-        assertThat(hydraClient.put("/internalapi/downloader/checkDuplicateMovieDownload", followUpRequest)
-                .as(DuplicateMovieDownloadCheckResponse.class).isReasonRequired()).isTrue();
+        DownloadCheckResponse followUpCheck = hydraClient.put("/internalapi/downloadcheck", followUpRequest).as(DownloadCheckResponse.class);
+        assertThat(followUpCheck.getFindings()).extracting(DownloadCheckFinding::getSource).containsExactly(DownloadCheckFinding.Source.HISTORY);
+        assertThat(followUpCheck.getCheckId()).isNotNull();
+        followUpRequest.setCheckId(followUpCheck.getCheckId());
 
         AddNzbsResponse followUpResponse = hydraClient.put("/internalapi/downloader/addNzbs", followUpRequest).as(AddNzbsResponse.class);
         assertThat(followUpResponse.isSuccessful()).isTrue();

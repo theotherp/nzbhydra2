@@ -6,15 +6,26 @@ import {
     DialogContent,
     DialogContentText,
     DialogTitle,
+    TextField,
 } from "@mui/material";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 
-import {DialogContext, type Confirmation, type DialogResult} from "./dialogs";
+import {
+    DialogContext,
+    type Confirmation,
+    type DialogResult,
+    type Prompt,
+    type PromptResult,
+} from "./dialogs";
+
+type Answer = {result: DialogResult; value: string};
 
 type PendingConfirmation = Confirmation & {
     /** Monotonic per provider; keys the rendered dialog. */
     id: number;
-    resolve: (result: DialogResult) => void;
+    /** Set for a `prompt`: renders a required text field. */
+    inputLabel?: string;
+    resolve: (answer: Answer) => void;
 };
 
 export function DialogProvider({children}: {children: React.ReactNode}) {
@@ -42,9 +53,18 @@ export function DialogProvider({children}: {children: React.ReactNode}) {
      * queue empties, so the last dialog keeps its exit transition.
      */
     const [dialogKey, setDialogKey] = useState(0);
+    /**
+     * What the dialog shows: the head of the queue, and after the last answer
+     * still that entry, so its content does not vanish during the exit
+     * transition. Only `open` follows `pending`.
+     */
+    const [shown, setShown] = useState<PendingConfirmation | null>(null);
+    if (pending !== null && pending !== shown) {
+        setShown(pending);
+    }
 
-    const confirm = useCallback(
-        (confirmation: Confirmation): Promise<DialogResult> =>
+    const enqueue = useCallback(
+        (confirmation: Confirmation & {inputLabel?: string}): Promise<Answer> =>
             new Promise((resolve) => {
                 const entry = {...confirmation, id: nextId.current++, resolve};
                 queue.current = [...queue.current, entry];
@@ -56,7 +76,23 @@ export function DialogProvider({children}: {children: React.ReactNode}) {
         [],
     );
 
-    const close = useCallback((result: DialogResult) => {
+    const confirm = useCallback(
+        async (confirmation: Confirmation): Promise<DialogResult> =>
+            (await enqueue(confirmation)).result,
+        [enqueue],
+    );
+
+    const prompt = useCallback(
+        async (request: Prompt): Promise<PromptResult> => {
+            const answer = await enqueue(request);
+            return answer.result === "confirmed"
+                ? {result: "confirmed", value: answer.value.trim()}
+                : {result: "cancelled"};
+        },
+        [enqueue],
+    );
+
+    const close = useCallback((result: DialogResult, value = "") => {
         const [head, ...rest] = queue.current;
         if (head === undefined) {
             return;
@@ -66,7 +102,7 @@ export function DialogProvider({children}: {children: React.ReactNode}) {
         if (rest[0] !== undefined) {
             setDialogKey(rest[0].id);
         }
-        head.resolve(result);
+        head.resolve({result, value});
     }, []);
 
     // An unmount while confirmations are queued (navigating away, a route
@@ -83,13 +119,13 @@ export function DialogProvider({children}: {children: React.ReactNode}) {
             queue.current = [];
             setPending(null);
             for (const entry of abandoned) {
-                entry.resolve("cancelled");
+                entry.resolve({result: "cancelled", value: ""});
             }
         },
         [],
     );
 
-    const contextValue = useMemo(() => ({confirm}), [confirm]);
+    const contextValue = useMemo(() => ({confirm, prompt}), [confirm, prompt]);
 
     const acknowledgeOnly = pending?.variant === "acknowledge";
 
@@ -112,50 +148,98 @@ export function DialogProvider({children}: {children: React.ReactNode}) {
                 open={pending !== null}
             >
                 <DialogTitle id="hydra-confirmation-title">
-                    {pending?.title}
+                    {shown?.title}
                 </DialogTitle>
-                <DialogContent>
-                    <DialogContentText
-                        id="hydra-confirmation-description"
-                        sx={{overflowWrap: "break-word"}}
-                    >
-                        {pending?.message}
-                    </DialogContentText>
-                    {pending?.details && pending.details.length > 0 ? (
-                        <Box component="ul" sx={{mb: 0, mt: 1, pl: 3}}>
-                            {pending.details.map((detail) => (
-                                <DialogContentText
-                                    component="li"
-                                    key={detail}
-                                    sx={{overflowWrap: "break-word"}}
-                                    variant="body2"
-                                >
-                                    {detail}
-                                </DialogContentText>
-                            ))}
-                        </Box>
-                    ) : null}
-                </DialogContent>
-                <DialogActions>
-                    {acknowledgeOnly ? null : (
-                        <Button onClick={() => close("cancelled")}>
-                            {pending?.cancelLabel ?? "Cancel"}
-                        </Button>
-                    )}
-                    {!acknowledgeOnly && pending?.denyLabel ? (
-                        <Button onClick={() => close("denied")}>
-                            {pending.denyLabel}
-                        </Button>
-                    ) : null}
-                    <Button
-                        autoFocus
-                        onClick={() => close("confirmed")}
-                        variant="contained"
-                    >
-                        {pending?.confirmLabel ?? "Confirm"}
-                    </Button>
-                </DialogActions>
+                {shown === null ? null : (
+                    <PendingDialogBody close={close} pending={shown} />
+                )}
             </Dialog>
         </DialogContext.Provider>
+    );
+}
+
+/**
+ * The content and buttons of the rendered dialog. It is a component of its own
+ * so that a prompt's text lives in state that is created and dropped with each
+ * dialog: the `Dialog` above is keyed by the head's id, so promoting the next
+ * entry mounts this afresh with an empty field.
+ */
+function PendingDialogBody({
+    close,
+    pending,
+}: {
+    close: (result: DialogResult, value?: string) => void;
+    pending: PendingConfirmation;
+}) {
+    const [value, setValue] = useState("");
+    const acknowledgeOnly = pending.variant === "acknowledge";
+    const needsInput = pending.inputLabel !== undefined;
+    const confirmDisabled = needsInput && value.trim() === "";
+    return (
+        <>
+            <DialogContent>
+                <DialogContentText
+                    id="hydra-confirmation-description"
+                    sx={{overflowWrap: "break-word"}}
+                >
+                    {pending.message}
+                </DialogContentText>
+                {pending.details && pending.details.length > 0 ? (
+                    <Box component="ul" sx={{mb: 0, mt: 1, pl: 3}}>
+                        {pending.details.map((detail, index) => (
+                            <DialogContentText
+                                component="li"
+                                // Details may repeat; their order is fixed.
+                                key={index}
+                                sx={{overflowWrap: "break-word"}}
+                                variant="body2"
+                            >
+                                {detail}
+                            </DialogContentText>
+                        ))}
+                    </Box>
+                ) : null}
+                {needsInput ? (
+                    <TextField
+                        autoFocus
+                        fullWidth
+                        label={pending.inputLabel}
+                        onChange={(event) => setValue(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (
+                                event.key === "Enter" &&
+                                !event.nativeEvent.isComposing &&
+                                !confirmDisabled
+                            ) {
+                                close("confirmed", value);
+                            }
+                        }}
+                        required
+                        sx={{mt: 2}}
+                        value={value}
+                    />
+                ) : null}
+            </DialogContent>
+            <DialogActions>
+                {acknowledgeOnly ? null : (
+                    <Button onClick={() => close("cancelled")}>
+                        {pending.cancelLabel ?? "Cancel"}
+                    </Button>
+                )}
+                {!acknowledgeOnly && pending.denyLabel ? (
+                    <Button onClick={() => close("denied")}>
+                        {pending.denyLabel}
+                    </Button>
+                ) : null}
+                <Button
+                    autoFocus={!needsInput}
+                    disabled={confirmDisabled}
+                    onClick={() => close("confirmed", value)}
+                    variant="contained"
+                >
+                    {pending.confirmLabel ?? "Confirm"}
+                </Button>
+            </DialogActions>
+        </>
     );
 }

@@ -83,7 +83,7 @@ test.describe("Downloads", () => {
             (response) =>
                 response.request().method() === "PUT" &&
                 new URL(response.url()).pathname ===
-                    "/internalapi/downloader/checkDuplicateMovieDownload",
+                    "/internalapi/downloadcheck",
         );
         const add = page.waitForResponse(
             (response) =>
@@ -254,7 +254,7 @@ test.describe("Downloads", () => {
             (response) =>
                 response.request().method() === "PUT" &&
                 new URL(response.url()).pathname ===
-                    "/internalapi/downloader/checkDuplicateMovieDownload",
+                    "/internalapi/downloadcheck",
         );
         const add = page.waitForResponse(
             (response) =>

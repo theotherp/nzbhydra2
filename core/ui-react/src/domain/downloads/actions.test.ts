@@ -1,6 +1,8 @@
 import {describe, expect, it, vi} from "vitest";
 import {ApiTransport} from "../../api/transport";
 import {
+    abortDownloadCheck,
+    checkDownload,
     addFilesRequest,
     categories,
     configuredDefaultCategory,
@@ -11,7 +13,6 @@ import {
     isCompatibleWithDownloader,
     MalformedDownloadResponseError,
     prepareZip,
-    requiresDuplicateReason,
     saveNzbs,
     saveOrSendTorrents,
     sendToDownloader,
@@ -53,6 +54,7 @@ describe("download actions", () => {
             downloaderName: "SAB",
             category: null,
             reason: null,
+            checkId: null,
             searchResults: [
                 {
                     searchResultId: "3.4",
@@ -117,16 +119,24 @@ describe("download actions", () => {
         expect(mapped.downloadType).toBe("TORRENT");
         expect(downloadId(mapped)).toBe("42");
     });
-    it("should construct duplicate and send requests through transport", async () => {
+    it("should construct download check and send requests through transport", async () => {
         const fetchImplementation = vi.fn().mockResolvedValue(
-            new Response(JSON.stringify({reasonRequired: false}), {
+            new Response(JSON.stringify({checkId: null, findings: []}), {
                 headers: {"Content-Type": "application/json"},
             }),
         );
         const transport = new ApiTransport("/", fetchImplementation);
         const request = addFilesRequest({name: "SAB"}, [result], null, null);
-        await expect(requiresDuplicateReason(transport, request)).resolves.toBe(
-            false,
+        await expect(checkDownload(transport, request)).resolves.toEqual({
+            checkId: null,
+            findings: [],
+        });
+        expect(fetchImplementation).toHaveBeenLastCalledWith(
+            expect.stringMatching(/internalapi\/downloadcheck$/),
+            expect.objectContaining({
+                method: "PUT",
+                body: JSON.stringify(request),
+            }),
         );
         fetchImplementation.mockResolvedValueOnce(
             new Response(JSON.stringify({successful: true}), {
@@ -144,7 +154,44 @@ describe("download actions", () => {
         expect(downloadId({...result, downloadId: undefined})).toBe("1.2");
     });
 
-    it("should reject malformed categories, duplicate checks, actions, and ZIP responses", async () => {
+    it("should parse download check findings and abort a check", async () => {
+        const fetchImplementation = vi
+            .fn()
+            .mockResolvedValueOnce(
+                new Response(
+                    JSON.stringify({
+                        checkId: "abc",
+                        findings: [
+                            {
+                                source: "RADARR",
+                                resultTitle: "The.Matrix.1999",
+                                message: "The Matrix (1999) is on disk",
+                            },
+                        ],
+                    }),
+                    {headers: {"Content-Type": "application/json"}},
+                ),
+            )
+            .mockResolvedValueOnce(new Response(null, {status: 200}));
+        const transport = new ApiTransport("/", fetchImplementation);
+        const request = addFilesRequest({name: "SAB"}, [result], null, null);
+        await expect(checkDownload(transport, request)).resolves.toEqual({
+            checkId: "abc",
+            findings: [
+                {
+                    resultTitle: "The.Matrix.1999",
+                    message: "The Matrix (1999) is on disk",
+                },
+            ],
+        });
+        await abortDownloadCheck(transport, "abc");
+        expect(fetchImplementation).toHaveBeenLastCalledWith(
+            expect.stringMatching(/internalapi\/downloadcheck\/abc\/abort$/),
+            expect.objectContaining({method: "PUT"}),
+        );
+    });
+
+    it("should reject malformed categories, download checks, actions, and ZIP responses", async () => {
         const fetchImplementation = vi
             .fn()
             .mockResolvedValueOnce(
@@ -153,7 +200,7 @@ describe("download actions", () => {
                 }),
             )
             .mockResolvedValueOnce(
-                new Response(JSON.stringify({reasonRequired: "yes"}), {
+                new Response(JSON.stringify({checkId: 3, findings: []}), {
                     headers: {"Content-Type": "application/json"},
                 }),
             )
@@ -179,9 +226,9 @@ describe("download actions", () => {
         await expect(
             categories(transport, {name: "SAB"}),
         ).rejects.toBeInstanceOf(MalformedDownloadResponseError);
-        await expect(
-            requiresDuplicateReason(transport, request),
-        ).rejects.toBeInstanceOf(MalformedDownloadResponseError);
+        await expect(checkDownload(transport, request)).rejects.toBeInstanceOf(
+            MalformedDownloadResponseError,
+        );
         await expect(saveNzbs(transport, [result])).rejects.toBeInstanceOf(
             MalformedDownloadResponseError,
         );

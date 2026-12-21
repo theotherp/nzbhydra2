@@ -53,14 +53,18 @@ public class DuplicateMovieDownloadService {
     @Value("${nzbhydra.duplicateMovieDownload.timeSpan:PT15M}")
     private Duration duplicateMovieDownloadTimeSpan;
 
-    public DuplicateMovieDownloadCheckResponse checkIfReasonIsRequired(AddFilesRequest request, Principal principal) {
+    /**
+     * @return true if one of the requested results is for a movie which was downloaded (and not failed) within the
+     * configured time span
+     */
+    public boolean isRecentDuplicate(AddFilesRequest request, Principal principal) {
         if (!duplicateMovieDownloadEnabled) {
-            return new DuplicateMovieDownloadCheckResponse(false);
+            return false;
         }
 
         List<MovieSearchCandidate> candidates = getMovieSearchCandidates(request);
         if (candidates.isEmpty()) {
-            return new DuplicateMovieDownloadCheckResponse(false);
+            return false;
         }
 
         List<HistoricalMovieDownload> recentDownloads = getRecentMovieDownloads(principal);
@@ -69,26 +73,12 @@ public class DuplicateMovieDownloadService {
                     .filter(download -> matches(candidate, download))
                     .findFirst();
             if (latestMatchingDownload.isPresent() && !FAILED_STATUSES.contains(latestMatchingDownload.get().status())) {
-                return new DuplicateMovieDownloadCheckResponse(true);
+                logger.info("Movie selected by user {} was already downloaded within the last {}", Objects.requireNonNullElse(getRelevantUsername(principal), "<anonymous>"), duplicateMovieDownloadTimeSpan);
+                return true;
             }
         }
 
-        return new DuplicateMovieDownloadCheckResponse(false);
-    }
-
-    public void logReasonIfEntered(AddFilesRequest request, Principal principal) {
-        String reason = Strings.emptyToNull(request.getReason());
-        if (!duplicateMovieDownloadEnabled || reason == null) {
-            return;
-        }
-
-        logger.info(
-                "Duplicate movie download reason from user {} for downloader {} and {} result(s): {}",
-                getRelevantUsername(principal),
-                request.getDownloaderName(),
-                request.getSearchResults() == null ? 0 : request.getSearchResults().size(),
-                reason.trim()
-        );
+        return false;
     }
 
     private List<MovieSearchCandidate> getMovieSearchCandidates(AddFilesRequest request) {

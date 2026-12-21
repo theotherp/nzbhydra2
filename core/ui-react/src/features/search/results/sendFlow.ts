@@ -3,9 +3,10 @@ import type {ToastContextValue} from "../../../components/toasts/toasts";
 import type {ApiTransport} from "../../../api/transport";
 import type {SearchResult} from "../../../api/search";
 import {
+    abortDownloadCheck,
     addFilesRequest,
+    checkDownload,
     configuredDefaultCategory,
-    requiresDuplicateReason,
     sendToDownloader,
     type ActionResponse,
     type Downloader,
@@ -14,7 +15,7 @@ import {
 /**
  * What one send attempt ended as. `failed` means the user has already been
  * told why (every failure path below raises its own toast); `cancelled` means
- * the duplicate-movie confirmation was dismissed, which sends nothing and says
+ * the download check's confirmation was dismissed, which sends nothing and says
  * nothing.
  */
 export type SendOutcome =
@@ -35,10 +36,11 @@ export type SendOutcome =
  * The steps are legacy's `NzbDownloadService.download` order, which the bulk
  * bar has implemented since FM-114 and which is preserved here verbatim:
  *
- * 1. probe `checkDuplicateMovieDownload` with `category: null` -- the probe
- *    asks only whether this movie was downloaded before, so the resolved
- *    category is attached afterwards, for the add request alone;
- * 2. on `reasonRequired`, confirm; a cancelled confirmation sends nothing;
+ * 1. run the download check with `category: null` -- it asks only whether
+ *    the results were downloaded before or are already on disk, so the
+ *    resolved category is attached afterwards, for the add request alone;
+ * 2. on findings, ask for a reason; a cancelled prompt sends nothing and
+ *    tells the server, the reason and the check's id go with the add request;
  * 3. resolve the category: the caller's explicit choice, else the downloader's
  *    configured default, else `null`. Never resolved on the server, which
  *    special-cases only the three sentinel strings and forwards anything else,
@@ -74,9 +76,8 @@ export async function runSendFlow({
     dialogs: DialogContextValue;
     downloader: Downloader;
     /**
-     * Raised around the add request only -- not around the duplicate probe and
-     * its confirmation -- because that is exactly the window the bulk bar's
-     * `busy` flag covered before this function existed.
+     * Raised around the download check and around the add request, but not
+     * while the check's prompt waits for the user.
      */
     onBusyChange?: (busy: boolean) => void;
     results: SearchResult[];
@@ -84,24 +85,41 @@ export async function runSendFlow({
     transport: ApiTransport;
 }): Promise<SendOutcome> {
     const request = addFilesRequest(downloader, results, null, null);
+    let check;
+    // The check may take a few seconds when Sonarr or Radarr are asked, so it
+    // is shown as busy too -- but not while the prompt below waits for the
+    // user.
+    onBusyChange?.(true);
     try {
-        if (await requiresDuplicateReason(transport, request)) {
-            const decision = await dialogs.confirm({
-                title: "Duplicate movie download",
-                message:
-                    "This movie was downloaded before. Do you want to send it to the downloader?",
-                confirmLabel: "Send",
-            });
-            if (decision === "cancelled") {
-                return {status: "cancelled"};
-            }
-        }
+        check = await checkDownload(transport, request);
     } catch {
         toasts.showToast({
             severity: "error",
-            message: "Unable to check duplicate downloads.",
+            message: "Unable to check the results before sending them.",
         });
         return {status: "failed"};
+    } finally {
+        onBusyChange?.(false);
+    }
+    if (check.checkId !== null && check.findings.length > 0) {
+        const answer = await dialogs.prompt({
+            title: "Already downloaded",
+            message:
+                "The selected results may already have been downloaded. Enter a reason to send them anyway.",
+            details: findingLines(check.findings),
+            inputLabel: "Reason",
+            confirmLabel: "Send anyway",
+        });
+        if (answer.result === "cancelled") {
+            // Only tells the server the user aborted; nothing for them to see
+            // if that fails.
+            void abortDownloadCheck(transport, check.checkId).catch(
+                () => undefined,
+            );
+            return {status: "cancelled"};
+        }
+        request.reason = answer.value;
+        request.checkId = check.checkId;
     }
     request.category = category ?? configuredDefaultCategory(downloader);
     onBusyChange?.(true);
@@ -124,4 +142,19 @@ export async function runSendFlow({
     } finally {
         onBusyChange?.(false);
     }
+}
+
+/**
+ * One line per finding, naming the result it is about. Two releases of the
+ * same movie produce the same line, which is shown once.
+ */
+function findingLines(
+    findings: {resultTitle: string | null; message: string}[],
+): string[] {
+    const lines = findings.map((finding) =>
+        finding.resultTitle === null
+            ? finding.message
+            : `${finding.resultTitle}: ${finding.message}`,
+    );
+    return [...new Set(lines)];
 }

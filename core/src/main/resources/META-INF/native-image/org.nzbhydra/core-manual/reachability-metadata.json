@@ -13643,6 +13643,91 @@
       ]
     },
     {
+      "type": "org.nzbhydra.downloading.check.DownloadCheckCallbackSender",
+      "fields": [
+        {
+          "name": "environment"
+        },
+        {
+          "name": "webAccess"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.nzbhydra.downloading.check.DownloadCheckService",
+      "fields": [
+        {
+          "name": "callbackSender"
+        },
+        {
+          "name": "duplicateMovieDownloadService"
+        },
+        {
+          "name": "mediaLibraryCheckService"
+        },
+        {
+          "name": "searchResultRepository"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.nzbhydra.downloading.check.DownloadCheckWeb",
+      "fields": [
+        {
+          "name": "downloadCheckService"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.nzbhydra.downloading.check.DownloadCheckWeb$$SpringCGLIB$$0",
+      "fields": [
+        {
+          "name": "CGLIB$CALLBACK_FILTER"
+        },
+        {
+          "name": "CGLIB$FACTORY_DATA"
+        }
+      ]
+    },
+    {
+      "type": "org.nzbhydra.downloading.check.MediaLibraryCheckService",
+      "fields": [
+        {
+          "name": "categoryProvider"
+        },
+        {
+          "name": "environment"
+        },
+        {
+          "name": "webAccess"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.nzbhydra.downloading.FileDownloadEntity",
       "fields": [
         {
@@ -13867,7 +13952,7 @@
           "name": "downloaderStatusRetrieval"
         },
         {
-          "name": "duplicateMovieDownloadService"
+          "name": "downloadCheckService"
         }
       ],
       "methods": [

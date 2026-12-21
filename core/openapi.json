@@ -430,34 +430,6 @@
                 }
             }
         },
-        "/internalapi/downloader/checkDuplicateMovieDownload": {
-            "put": {
-                "tags": ["downloader-web"],
-                "operationId": "checkDuplicateMovieDownload",
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/AddFilesRequest"
-                            }
-                        }
-                    },
-                    "required": true
-                },
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/DuplicateMovieDownloadCheckResponse"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
         "/internalapi/downloader/addNzbs": {
             "put": {
                 "tags": ["downloader-web"],
@@ -7744,9 +7716,6 @@
                     },
                     "category": {
                         "type": "string"
-                    },
-                    "reason": {
-                        "type": "string"
                     }
                 }
             },
@@ -7761,14 +7730,6 @@
                     },
                     "mappedCategory": {
                         "type": "string"
-                    }
-                }
-            },
-            "DuplicateMovieDownloadCheckResponse": {
-                "type": "object",
-                "properties": {
-                    "reasonRequired": {
-                        "type": "boolean"
                     }
                 }
             },
