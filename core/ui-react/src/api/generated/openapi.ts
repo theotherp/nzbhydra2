@@ -2822,6 +2822,11 @@ export interface components {
             successful?: boolean;
             message?: string;
         };
+        IndexerConnectionCheckResponse: {
+            successful?: boolean;
+            message?: string;
+            correctedHost?: string;
+        };
         TaskInformation: {
             name?: string;
             /** Format: date-time */
@@ -6127,7 +6132,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GenericResponse"];
+                    "application/json": components["schemas"]["IndexerConnectionCheckResponse"];
                 };
             };
         };

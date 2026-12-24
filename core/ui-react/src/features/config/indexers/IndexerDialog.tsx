@@ -29,16 +29,15 @@ import {
     NumberSetting,
     SecretInput,
     SelectSetting,
-    SwitchSetting,
-    TextSetting,
     type SettingOption,
     type SettingValidator,
+    SwitchSetting,
+    TextSetting,
 } from "../components";
 import {useConnectionFailurePrompt} from "../connectionFailurePrompt";
 import {focusFirstInvalidField} from "../invalidFieldFocus";
 import {CapsCheckDialog, type CapsCheckRequest} from "./CapsCheckDialog";
 import {ColorSetting} from "./ColorSetting";
-import {IndexerStateSwitch} from "./IndexerStateSwitch";
 import {
     applyCapsCheckResult,
     asIndexer,
@@ -52,11 +51,12 @@ import {
     hourOfDayValidator,
     INCOMPLETE_CAPS_MESSAGE,
     INCOMPLETE_CONFIG_MESSAGE,
+    INDEXER_DRAFT_PATH,
+    type IndexerField,
     indexerLegend,
     indexerList,
     indexerStateHelp,
     indexerText,
-    INDEXER_DRAFT_PATH,
     needsCapsCheck,
     noCommaValidator,
     SEARCH_ID_OPTIONS,
@@ -68,8 +68,8 @@ import {
     vipExpirationValidator,
     visibleIndexerFields,
     withUnknownCapabilities,
-    type IndexerField,
 } from "./indexerSettings";
+import {IndexerStateSwitch} from "./IndexerStateSwitch";
 
 const INDEXER_DIALOG_TEST_ID = "config-indexer-dialog";
 
@@ -350,7 +350,20 @@ export function IndexerDialog({
         }
         if (result.kind === "successful") {
             toasts.showToast({message: CONNECTION_OK_TOAST, severity: "info"});
-            return await checkCapsBeforeClose(entry);
+            if (result.correctedHost === null) {
+                return await checkCapsBeforeClose(entry);
+            }
+            // The editor may stay open (the admin can leave the caps check), so
+            // it has to show the host that worked as well.
+            draft.setValue(
+                draftFieldPath("host"),
+                result.correctedHost as never,
+                {shouldDirty: true},
+            );
+            return await checkCapsBeforeClose({
+                ...entry,
+                host: result.correctedHost,
+            });
         }
         const answer = await askToAddAnyway(result);
         if (answer === "confirmed") {

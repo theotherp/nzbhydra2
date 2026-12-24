@@ -17,11 +17,12 @@ const READ_PROWLARR_CONFIG_PATH = "internalapi/indexer/readProwlarrConfig";
 export type IndexerValues = Record<string, unknown>;
 
 /**
- * `GenericResponse` (`shared/mapping/.../GenericResponse.java`). A failed check
- * is still an HTTP 200 carrying `successful: false` and a message; only a
+ * `IndexerConnectionCheckResponse`: a `GenericResponse` plus the host that
+ * worked when it is not the submitted one. A failed check is still an HTTP 200 carrying `successful: false` and a message; only a
  * transport-level failure is a non-2xx response.
  */
-const genericResponseSchema = z.looseObject({
+const connectionCheckResponseSchema = z.looseObject({
+    correctedHost: z.string().nullish(),
     message: z.string().nullish(),
     successful: z.boolean().nullish(),
 });
@@ -31,7 +32,9 @@ const genericResponseSchema = z.looseObject({
  * .checkConnection` in `formly-indexers.js:1304-1319`, whose rejection carries
  * a `checked` flag that `handleConnectionCheckFail` branches on):
  *
- * - `successful` — the indexer answered;
+ * - `successful` — the indexer answered, possibly only at `correctedHost`
+ *   (the submitted host without its trailing `/api`), which is then the one
+ *   to save;
  * - `failed` — the *server* ran the check and reports why it failed
  *   (legacy's `checked: true`);
  * - `unchecked` — the check itself could not be run (legacy's `checked:
@@ -39,7 +42,7 @@ const genericResponseSchema = z.looseObject({
  */
 export type IndexerConnectionResult =
     | {kind: "failed"; message: string}
-    | {kind: "successful"}
+    | {correctedHost: string | null; kind: "successful"}
     | {kind: "unchecked"};
 
 /**
@@ -68,14 +71,17 @@ export async function checkIndexerConnection(
     } catch {
         return {kind: "unchecked"};
     }
-    const parsed = genericResponseSchema.safeParse(response);
+    const parsed = connectionCheckResponseSchema.safeParse(response);
     if (!parsed.success) {
         // A body this build cannot read is not evidence that the indexer
         // works, and legacy's "checked" branch would have nothing to show.
         return {kind: "unchecked"};
     }
     if (parsed.data.successful === true) {
-        return {kind: "successful"};
+        return {
+            correctedHost: parsed.data.correctedHost ?? null,
+            kind: "successful",
+        };
     }
     return {kind: "failed", message: parsed.data.message ?? ""};
 }

@@ -58,12 +58,14 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Component
 public class IndexerChecker {
 
     private static final Logger logger = LoggerFactory.getLogger(IndexerChecker.class);
+    private static final Pattern TRAILING_API_PATTERN = Pattern.compile("(?<=[^/:])/+api/*$", Pattern.CASE_INSENSITIVE);
     static int PAUSE_BETWEEN_CALLS = 1000;
     public static final int MAX_CONNECTIONS = 2;
     /**
@@ -99,12 +101,34 @@ public class IndexerChecker {
         }
     }
 
-    public GenericResponse checkConnection(IndexerConfig indexerConfig) {
+    public IndexerConnectionCheckResponse checkConnection(IndexerConfig indexerConfig) {
         final StoredRecordMatcher.Resolution resolution = resolveUnchangedSensitiveFields(indexerConfig);
         if (!resolution.isComplete()) {
             logger.warn("Not checking connection to indexer {} because its saved credentials could not be found", indexerConfig.getName());
-            return GenericResponse.notOk(resolution.getMessage("indexer", indexerConfig.getName()));
+            return new IndexerConnectionCheckResponse(GenericResponse.notOk(resolution.getMessage("indexer", indexerConfig.getName())), null);
         }
+        final GenericResponse response = checkConnectionWithCurrentHost(indexerConfig);
+        if (response.isSuccessful()) {
+            return new IndexerConnectionCheckResponse(response, null);
+        }
+
+        //The API path is appended to the host, so a host entered with a trailing "/api" results in calls to "/api/api"
+        final String originalHost = indexerConfig.getHost();
+        final String hostWithoutApi = originalHost == null ? null : TRAILING_API_PATTERN.matcher(originalHost).replaceFirst("");
+        if (hostWithoutApi == null || hostWithoutApi.equals(originalHost)) {
+            return new IndexerConnectionCheckResponse(response, null);
+        }
+        logger.info("Connection check with indexer {} failed. Will try again without the trailing /api in the host", indexerConfig.getName());
+        indexerConfig.setHost(hostWithoutApi);
+        final GenericResponse responseWithoutApi = checkConnectionWithCurrentHost(indexerConfig);
+        if (responseWithoutApi.isSuccessful()) {
+            return new IndexerConnectionCheckResponse(responseWithoutApi, hostWithoutApi);
+        }
+        indexerConfig.setHost(originalHost);
+        return new IndexerConnectionCheckResponse(response, null);
+    }
+
+    private GenericResponse checkConnectionWithCurrentHost(IndexerConfig indexerConfig) {
         try {
             //Try multiple searches for indexers that only support certain search types
             List<URI> uris = List.of(

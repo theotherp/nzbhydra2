@@ -145,6 +145,53 @@ public class NewznabCheckerTest {
     }
 
     @Test
+    void shouldRetryConnectionWithoutTrailingApiInHost() throws Exception {
+        for (String host : new String[]{"http://127.0.0.1:1234/api", "http://127.0.0.1:1234/api/"}) {
+            indexerConfig.setHost(host);
+            when(indexerWebAccess.get(any(URI.class), any(IndexerConfig.class))).thenAnswer(invocation -> {
+                if (invocation.getArgument(0).toString().startsWith("http://127.0.0.1:1234/api?")) {
+                    return new NewznabResponseBuilder().getTestResult(1, 1, "Result", 0, 1);
+                }
+                throw new IndexerAccessException("404");
+            });
+
+            var response = testee.checkConnection(indexerConfig);
+
+            assertThat(response.isSuccessful()).isTrue();
+            assertThat(response.getCorrectedHost()).isEqualTo("http://127.0.0.1:1234");
+        }
+    }
+
+    @Test
+    void shouldKeepWorkingHostWithTrailingApi() throws Exception {
+        indexerConfig.setHost("http://127.0.0.1:1234/api");
+        when(indexerWebAccess.get(any(URI.class), any(IndexerConfig.class)))
+            .thenReturn(new NewznabResponseBuilder().getTestResult(1, 1, "Result", 0, 1));
+
+        var response = testee.checkConnection(indexerConfig);
+
+        assertThat(response.isSuccessful()).isTrue();
+        assertThat(response.getCorrectedHost()).isNull();
+        verify(indexerWebAccess, times(1)).get(any(URI.class), any(IndexerConfig.class));
+    }
+
+    @Test
+    void shouldReportOriginalErrorWhenConnectionWithoutTrailingApiFailsToo() throws Exception {
+        indexerConfig.setHost("http://127.0.0.1:1234/api");
+        when(indexerWebAccess.get(any(URI.class), any(IndexerConfig.class)))
+            .thenThrow(new IndexerAccessException("first"))
+            .thenThrow(new IndexerAccessException("second"));
+
+        var response = testee.checkConnection(indexerConfig);
+
+        assertThat(response.isSuccessful()).isFalse();
+        assertThat(response.getMessage()).isEqualTo("first");
+        assertThat(response.getCorrectedHost()).isNull();
+        assertThat(indexerConfig.getHost()).isEqualTo("http://127.0.0.1:1234/api");
+        verify(indexerWebAccess, times(2)).get(any(URI.class), any(IndexerConfig.class));
+    }
+
+    @Test
     void shouldCheckCaps() throws Exception {
         NewznabResponseBuilder builder = new NewznabResponseBuilder();
         NewznabXmlRoot thronesResult = builder.getTestResult(1, 100, "Thrones", 0, 100);

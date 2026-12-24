@@ -10,3 +10,5 @@
 #
 # misc/build_and_release.py moves these entries into core/src/main/resources/changelog.yaml when
 # a release is built. Never add them to changelog.yaml by hand.
+-   type: "feature"
+    text: "Adding a newznab or torznab indexer whose host mistakenly ends with /api now works; the host is corrected automatically."

@@ -21,8 +21,8 @@ import {ToastProvider} from "../../../components/toasts/ToastProvider";
 import {stubNarrowViewport} from "../../../test/browserStubs";
 import {ShowAdvancedContext} from "../advancedFields";
 import {UNCHANGED_SECRET_MARKER} from "../components";
-import {settingHelpId} from "../components/settings";
 import {SettingRow, SettingRowTableCellScope} from "../components/SettingRow";
+import {settingHelpId} from "../components/settings";
 import {IndexersConfigTab} from "./IndexersConfigTab";
 
 const CATEGORIES = {
@@ -1159,6 +1159,39 @@ describe("The close sequence", () => {
             state: "DISABLED_SYSTEM",
         });
         expect(screen.getByTestId("config-indexer-incomplete-0")).toBeVisible();
+    });
+
+    it("checks and commits the host the connection check corrected", async () => {
+        const api = backend({
+            connection: () =>
+                jsonResponse({
+                    correctedHost: "https://indexer.example",
+                    message: null,
+                    successful: true,
+                }),
+        });
+        const harness = renderIndexers({fetchMock: api.fetchMock});
+
+        await addPreset("newznab", "nzbgeek");
+        await screen.findByTestId("config-indexer-dialog");
+        fireEvent.change(draftField("host"), {
+            target: {value: "https://indexer.example/api"},
+        });
+        submitDialog();
+        await waitFor(() => expect(indexersOf(harness)).toHaveLength(1));
+
+        expect(api.connection).toEqual([
+            expect.objectContaining({host: "https://indexer.example/api"}),
+        ]);
+        expect(api.caps).toEqual([
+            {
+                checkType: "SINGLE",
+                indexerConfig: expect.objectContaining({
+                    host: "https://indexer.example",
+                }),
+            },
+        ]);
+        expect(indexersOf(harness)[0].host).toBe("https://indexer.example");
     });
 
     it("returns to the open editor when the admin stops waiting for the check", async () => {

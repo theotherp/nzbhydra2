@@ -6,7 +6,6 @@ import com.google.common.collect.HashMultimap;
 import com.google.common.collect.Multimap;
 import com.google.common.collect.Multimaps;
 import lombok.Data;
-import org.nzbhydra.GenericResponse;
 import org.nzbhydra.config.indexer.CapsCheckRequest;
 import org.nzbhydra.config.indexer.CheckCapsResponse;
 import org.nzbhydra.config.indexer.IndexerConfig;
@@ -75,11 +74,11 @@ public class IndexerWeb {
 
     @Secured({"ROLE_ADMIN"})
     @PostMapping(value = "/internalapi/indexer/checkConnection", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
-    public GenericResponse testConnection(@RequestBody IndexerConfig indexerConfig) {
+    public IndexerConnectionCheckResponse testConnection(@RequestBody IndexerConfig indexerConfig) {
         if (indexerConfig.getSearchModuleType() == SearchModuleType.NEWZNAB || indexerConfig.getSearchModuleType() == SearchModuleType.TORZNAB) {
             return newznabChecker.checkConnection(indexerConfig);
         } else {
-            return simpleConnectionChecker.checkConnection(indexerConfig);
+            return new IndexerConnectionCheckResponse(simpleConnectionChecker.checkConnection(indexerConfig), null);
         }
     }
 
