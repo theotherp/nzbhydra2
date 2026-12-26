@@ -106,14 +106,14 @@ jobs:
 
             -   name: Set up Node 26
                 if: steps.build-decision.outputs.should-build == 'true'
-                uses: actions/setup-node@v7.1.0
+                uses: actions/setup-node@v7.2.0
                 with:
                     node-version: 26
                     cache: npm
                     cache-dependency-path: core/ui-react/package-lock.json
 
             -   name: NativeImage
-                uses: graalvm/setup-graalvm@v1.6.10
+                uses: graalvm/setup-graalvm@v1.6.11
                 if: steps.build-decision.outputs.should-build == 'true'
                 with:
                     version: '25.1'
@@ -149,7 +149,7 @@ jobs:
                     if-no-files-found: warn
 
             -   name: "Create test Report"
-                uses: dorny/test-reporter@v3.2.0
+                uses: dorny/test-reporter@v3.3.1
                 if: always() && steps.build-decision.outputs.should-build == 'true'
                 continue-on-error: true
                 with:
@@ -273,7 +273,7 @@ jobs:
 
             -   name: "Publish test report"
                 if: always() && steps.build-decision.outputs.should-build == 'true'
-                uses: ctrf-io/github-test-reporter@v1.4.0
+                uses: ctrf-io/github-test-reporter@v1.5.0
                 # Only reports; the test steps fail the job themselves. A GitHub API error while fetching previous
                 # results must not fail the build.
                 continue-on-error: true
