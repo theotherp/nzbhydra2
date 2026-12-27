@@ -25,6 +25,7 @@ import org.nzbhydra.config.indexer.IndexerConfig;
 import org.nzbhydra.indexers.Indexer;
 import org.nzbhydra.indexers.IndexerApiAccessEntityShortRepository;
 import org.nzbhydra.indexers.IndexerEntity;
+import org.nzbhydra.indexers.NfoResult;
 import org.nzbhydra.misc.TempFileProvider;
 import org.nzbhydra.searching.SearchModuleProvider;
 import org.nzbhydra.searching.db.SearchResultEntity;
@@ -103,6 +104,16 @@ class FileHandlerTest {
                     return file;
                 });
         when(configProvider.getBaseConfig()).thenReturn(new BaseConfig());
+    }
+
+    @Test
+    void shouldFetchNfoUsingStoredIndexerGuid() throws Exception {
+        when(searchResultRepository.findByHash(42L)).thenReturn(Optional.of(newSearchResult("http://127.0.0.1/nzb")));
+        Indexer<?> indexer = mock(Indexer.class);
+        Mockito.<Indexer<?>>when(searchModuleProvider.getIndexerByName("indexerName")).thenReturn(indexer);
+        when(indexer.getNfo("guid")).thenReturn(NfoResult.withNfo("example"));
+
+        assertThat(testee.getNfo(42L, SearchSource.API).getContent()).isEqualTo("example");
     }
 
     @Test

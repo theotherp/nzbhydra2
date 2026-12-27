@@ -18,17 +18,22 @@ import org.nzbhydra.config.category.CategoriesConfig;
 import org.nzbhydra.config.downloading.DownloadType;
 import org.nzbhydra.config.mediainfo.MediaIdType;
 import org.nzbhydra.config.searching.SearchType;
+import org.nzbhydra.downloading.DownloadIdentifier;
 import org.nzbhydra.downloading.DownloadResult;
 import org.nzbhydra.downloading.FileHandler;
 import org.nzbhydra.downloading.InvalidSearchResultIdException;
 import org.nzbhydra.indexers.DetailsResult;
+import org.nzbhydra.indexers.NfoResult;
 import org.nzbhydra.logging.LoggingMarkers;
 import org.nzbhydra.mapping.newznab.ActionAttribute;
 import org.nzbhydra.mapping.newznab.NewznabParameters;
 import org.nzbhydra.mapping.newznab.NewznabResponse;
 import org.nzbhydra.mapping.newznab.OutputType;
 import org.nzbhydra.mapping.newznab.json.NewznabJsonError;
+import org.nzbhydra.mapping.newznab.json.NewznabJsonItem;
 import org.nzbhydra.mapping.newznab.xml.NewznabXmlError;
+import org.nzbhydra.mapping.newznab.xml.NewznabXmlGuid;
+import org.nzbhydra.mapping.newznab.xml.NewznabXmlItem;
 import org.nzbhydra.mediainfo.Imdb;
 import org.nzbhydra.searching.CategoryProvider;
 import org.nzbhydra.searching.CustomQueryAndTitleMappingHandler;
@@ -55,6 +60,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.HtmlUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -174,6 +180,9 @@ public class ExternalApi {
         if (params.getT() == ActionAttribute.CAPS) {
             return capsGenerator.getCaps(params.getO(), searchType);
         }
+        if (params.getT() == ActionAttribute.GETNFO) {
+            return getNfo(params);
+        }
         if (params.getT() == ActionAttribute.DETAILS) {
             if (Strings.isNullOrEmpty(params.getId())) {
                 throw new MissingParameterException("Missing ID/GUID");
@@ -277,6 +286,43 @@ public class ExternalApi {
         return new ResponseEntity<>(searchResult, httpHeaders, HttpStatus.OK);
     }
 
+
+    private ResponseEntity<?> getNfo(NewznabParameters params) throws MissingParameterException {
+        if (Strings.isNullOrEmpty(params.getId())) {
+            throw new MissingParameterException("Missing ID/GUID");
+        }
+        NfoResult result;
+        try {
+            long id = DownloadIdentifier.parse(params.getId(), false).searchResultId();
+            result = fileHandler.getNfo(id, SearchSource.API);
+        } catch (InvalidSearchResultIdException e) {
+            return errorResponse(params.getO(), "300", "Invalid or outdated search result ID");
+        }
+        if (!result.isSuccessful()) {
+            return errorResponse(params.getO(), "900", "Unable to retrieve NFO from indexer");
+        }
+        if (!result.isHasNfo()) {
+            return errorResponse(params.getO(), "300", "No NFO available");
+        }
+        if (params.isRaw()) {
+            return ResponseEntity.ok().contentType(new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8))
+                    .body(result.getContent());
+        }
+        if (params.getO() == OutputType.JSON) {
+            var root = newznabJsonTransformer.transformToRoot(Collections.emptyList(), 0, 1, true);
+            NewznabJsonItem item = new NewznabJsonItem();
+            item.setGuid(params.getId());
+            item.setDescription(result.getContent());
+            root.getChannel().getItem().add(item);
+            return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(root);
+        }
+        var root = newznabXmlTransformer.getRssRoot(Collections.emptyList(), 0, 1, true);
+        NewznabXmlItem item = new NewznabXmlItem();
+        item.setRssGuid(new NewznabXmlGuid(params.getId(), false));
+        item.setDescription(result.getContent());
+        root.getRssChannel().getItems().add(item);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_XML).body(root);
+    }
 
     protected ResponseEntity<?> getNzb(NewznabParameters params) throws MissingParameterException, UnknownErrorException {
         if (Strings.isNullOrEmpty(params.getId())) {

@@ -457,13 +457,8 @@ public class FileHandler {
     }
 
 
-    public NfoResult getNfo(Long searchResultId) {
-        Optional<SearchResultEntity> optionalResult = searchResultRepository.findByHash(searchResultId);
-        if (optionalResult.isEmpty()) {
-            logger.error("Download request with invalid/outdated search result ID {}", searchResultId);
-            throw new RuntimeException("Download request with invalid/outdated search result ID " + searchResultId);
-        }
-        SearchResultEntity result = optionalResult.get();
+    public NfoResult getNfo(long searchResultId, SearchSource source) throws InvalidSearchResultIdException {
+        SearchResultEntity result = getResultFromGuid(searchResultId, source);
         Indexer<?> indexer = searchModuleProvider.getIndexerByName(result.getIndexer().getName());
         return indexer.getNfo(result.getIndexerGuid());
     }

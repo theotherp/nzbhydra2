@@ -18,6 +18,7 @@ import org.nzbhydra.config.searching.SearchType;
 import org.nzbhydra.downloading.FileHandler;
 import org.nzbhydra.downloading.InvalidSearchResultIdException;
 import org.nzbhydra.indexers.Indexer;
+import org.nzbhydra.indexers.NfoResult;
 import org.nzbhydra.mapping.newznab.ActionAttribute;
 import org.nzbhydra.mapping.newznab.NewznabParameters;
 import org.nzbhydra.mapping.newznab.OutputType;
@@ -31,10 +32,12 @@ import org.nzbhydra.searching.SearchResult;
 import org.nzbhydra.searching.Searcher;
 import org.nzbhydra.searching.searchrequests.SearchRequest;
 import org.nzbhydra.searching.searchrequests.SearchRequestFactory;
+import org.nzbhydra.springconfig.ControllerAdvices;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.oxm.jaxb.Jaxb2Marshaller;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import javax.xml.transform.stream.StreamResult;
 import java.lang.reflect.Field;
@@ -45,6 +48,11 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.xpath;
 
 @MockitoSettings(strictness = Strictness.LENIENT)
 public class ExternalApiTest {
@@ -108,6 +116,44 @@ public class ExternalApiTest {
 
         when(newznabXmlTransformerMock.getRssRoot(any(), anyInt(), anyInt(), any(Boolean.class))).thenReturn(new NewznabXmlRoot());
         when(customQueryAndTitleMappingHandler.mapSearchRequest(any())).thenAnswer((Answer<SearchRequest>) invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void shouldReturnNfoAsRawTextOrInTheRequestedContainer() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(testee).setControllerAdvice(new ControllerAdvices()).build();
+        String content = "  [color=red]Café & <text>[/color]\n";
+        when(nzbHandler.getNfo(42L, SearchSource.API)).thenReturn(NfoResult.withNfo(content));
+        when(newznabXmlTransformerMock.getRssRoot(any(), eq(0), eq(1), eq(true))).thenCallRealMethod();
+        when(newznabJsonTransformerMock.transformToRoot(any(), eq(0), eq(1), eq(true))).thenCallRealMethod();
+
+        String url = "/api?t=getnfo&apikey=apikey&id=42";
+        mvc.perform(get(url + "&raw=1"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("text/plain;charset=UTF-8"))
+                .andExpect(content().string(content));
+        mvc.perform(get(url))
+                .andExpect(xpath("/rss/channel/item/guid").string("42"))
+                .andExpect(xpath("/rss/channel/item/description").string(content));
+        mvc.perform(get(url + "&o=json"))
+                .andExpect(jsonPath("$.channel.item[0].guid").value("42"))
+                .andExpect(jsonPath("$.channel.item[0].description").value(content));
+    }
+
+    @Test
+    void shouldReportNfoErrorsWithoutReturningIndexerMessages() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(testee).setControllerAdvice(new ControllerAdvices()).build();
+        when(nzbHandler.getNfo(42L, SearchSource.API)).thenReturn(NfoResult.withoutNfo());
+        when(nzbHandler.getNfo(43L, SearchSource.API)).thenReturn(NfoResult.unsuccessful("private indexer details"));
+        when(nzbHandler.getNfo(44L, SearchSource.API)).thenThrow(new InvalidSearchResultIdException(44L, false));
+
+        String url = "/api?t=getnfo&apikey=apikey&raw=1&o=json";
+        mvc.perform(get(url)).andExpect(jsonPath("$.code").value("200"));
+        mvc.perform(get(url + "&id=invalid")).andExpect(jsonPath("$.code").value("300"));
+        mvc.perform(get(url + "&id=42")).andExpect(jsonPath("$.code").value("300"));
+        mvc.perform(get(url + "&id=43"))
+                .andExpect(jsonPath("$.code").value("900"))
+                .andExpect(jsonPath("$.description").value("Unable to retrieve NFO from indexer"));
+        mvc.perform(get(url + "&id=44")).andExpect(jsonPath("$.code").value("300"));
     }
 
     @Test
