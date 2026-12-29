@@ -211,7 +211,7 @@ export function MainConfigTab({transport}: {transport: ApiTransport}) {
                 {logIpAddresses ? (
                     <SwitchSetting
                         {...indexedSetting("main.logging.mapIpToHost")}
-                        tooltip="Enabling this may cause NZBHydra to load very, very slowly when accessed remotely."
+                        tooltip="Host names are looked up in the background. Until a name is known the IP address is used."
                     />
                 ) : null}
                 <SwitchSetting

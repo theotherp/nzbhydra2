@@ -12,3 +12,5 @@
 # a release is built. Never add them to changelog.yaml by hand.
 -   type: "feature"
     text: "Adding a newznab or torznab indexer whose host mistakenly ends with /api now works; the host is corrected automatically."
+-   type: "fix"
+    text: "With &quot;Map hosts&quot; enabled, requests no longer wait for the client&apos;s host name to be looked up, which could delay them by half a second (e.g. over a VPN). The first requests from a client after a restart may be logged with its IP instead of its host name."

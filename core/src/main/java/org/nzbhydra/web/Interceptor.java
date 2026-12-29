@@ -2,12 +2,12 @@ package org.nzbhydra.web;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.util.concurrent.ThreadFactoryBuilder;
 import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import net.jodah.expiringmap.ExpirationPolicy;
-import net.jodah.expiringmap.ExpiringMap;
 import org.nzbhydra.config.ConfigProvider;
 import org.nzbhydra.misc.UserAgentMapper;
 import org.slf4j.Logger;
@@ -20,15 +20,11 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 @Component
 public class Interceptor implements HandlerInterceptor {
@@ -41,25 +37,25 @@ public class Interceptor implements HandlerInterceptor {
 
     private static final List<String> API_KEY_PATHS = List.of("/api", "/rss", "/torznab/api", "/getnzb/api", "/gettorrent/api");
 
-    /**
-     * Maximum time a request waits for the reverse DNS lookup of its IP, counted from the start of the lookup. Requests
-     * arriving while a lookup for their IP is running share it and wait only for what is left of this time.
-     */
-    private static final long HOST_LOOKUP_TIMEOUT_MILLIS = 500;
-    private static final long HOST_FOUND_TTL_MINUTES = 60;
-    private static final long HOST_NOT_FOUND_TTL_MINUTES = 10;
-    /**
-     * How long a lookup that did not finish within {@link #HOST_LOOKUP_TIMEOUT_MILLIS} (or could not be queued) keeps
-     * requests for that IP from starting a new one. Replaced by the real outcome if the lookup finishes later.
-     */
-    private static final long HOST_LOOKUP_TIMED_OUT_TTL_MINUTES = 2;
     private static final int HOST_LOOKUP_CACHE_SIZE = 500;
     private static final int HOST_LOOKUP_THREADS = 2;
     private static final int HOST_LOOKUP_QUEUE_SIZE = 50;
 
-    private final ExpiringMap<String, HostLookup> hostLookups = ExpiringMap.builder()
-            .maxSize(HOST_LOOKUP_CACHE_SIZE)
-            .variableExpiration()
+    /**
+     * Last known host name by IP (the IP itself if it has none). Doesn't expire so that clients which rarely send requests
+     * are still mapped, {@link #recentHostLookups} decides when a name is looked up again.
+     */
+    private final Cache<String, String> hostByIp = CacheBuilder.newBuilder()
+            .maximumSize(HOST_LOOKUP_CACHE_SIZE)
+            .build();
+
+    /**
+     * IPs which don't need a new lookup yet because one was started within the last hour.
+     */
+    @VisibleForTesting
+    final Cache<String, Boolean> recentHostLookups = CacheBuilder.newBuilder()
+            .maximumSize(HOST_LOOKUP_CACHE_SIZE)
+            .expireAfterWrite(1, TimeUnit.HOURS)
             .build();
 
     private final ThreadPoolExecutor hostLookupExecutor = new ThreadPoolExecutor(HOST_LOOKUP_THREADS, HOST_LOOKUP_THREADS,
@@ -68,7 +64,7 @@ public class Interceptor implements HandlerInterceptor {
             new ThreadPoolExecutor.AbortPolicy());
 
     @VisibleForTesting
-    Function<String, Optional<String>> hostNameLookup = Interceptor::lookUpHostName;
+    UnaryOperator<String> hostNameLookup = Interceptor::lookUpHostName;
 
     public Interceptor() {
         hostLookupExecutor.allowCoreThreadTimeOut(true);
@@ -92,7 +88,7 @@ public class Interceptor implements HandlerInterceptor {
         //Forwarding headers are only trusted when sent by a proxy in the local network, see ClientIpResolver
         String ip = ClientIpResolver.resolve(request);
         if (configProvider.getBaseConfig().getMain().getLogging().isMapIpToHost()) {
-            ip = getHostFromIp(ip).orElse(ip);
+            ip = mapIpToHost(ip);
         }
         if (configProvider.getBaseConfig().getMain().getLogging().isLogIpAddresses()) {
             MDC.put("IPADDRESS", ip);
@@ -132,71 +128,38 @@ public class Interceptor implements HandlerInterceptor {
         return API_KEY_PATHS.stream().anyMatch(prefix -> relativePath.equals(prefix) || relativePath.startsWith(prefix + "/"));
     }
 
-    private Optional<String> getHostFromIp(String ip) {
-        HostLookup lookup = getOrStartHostLookup(ip);
-        long remainingNanos = lookup.startedAtNanos + TimeUnit.MILLISECONDS.toNanos(HOST_LOOKUP_TIMEOUT_MILLIS) - System.nanoTime();
-        try {
-            if (lookup.result.isDone() || remainingNanos > 0) {
-                return lookup.result.get(Math.max(remainingNanos, 0), TimeUnit.NANOSECONDS);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException | TimeoutException ignored) {
-            //Fall through to using the IP
+    /**
+     * Returns the last known host name or, if there is none yet, the IP. Never waits for a lookup, those run in the background.
+     */
+    private String mapIpToHost(String ip) {
+        if (recentHostLookups.asMap().putIfAbsent(ip, true) == null) {
+            startHostLookup(ip);
         }
-        logger.debug("Cancelling mapping of IP to host after timeout");
-        return Optional.empty();
+        String host = hostByIp.getIfPresent(ip);
+        return host == null ? ip : host;
     }
 
-    private HostLookup getOrStartHostLookup(String ip) {
-        HostLookup lookup;
-        synchronized (hostLookups) {
-            lookup = hostLookups.get(ip);
-            if (lookup != null) {
-                return lookup;
-            }
-            lookup = new HostLookup(new CompletableFuture<>(), System.nanoTime());
-            hostLookups.put(ip, lookup, ExpirationPolicy.CREATED, HOST_LOOKUP_TIMED_OUT_TTL_MINUTES, TimeUnit.MINUTES);
-        }
-        HostLookup startedLookup = lookup;
+    private void startHostLookup(String ip) {
         try {
             hostLookupExecutor.execute(() -> {
-                Optional<String> host;
                 try {
-                    host = hostNameLookup.apply(ip);
+                    hostByIp.put(ip, hostNameLookup.apply(ip));
                 } catch (Exception e) {
                     logger.debug("Error mapping IP {} to host", ip, e);
-                    host = Optional.empty();
                 }
-                cacheHostLookupOutcome(ip, startedLookup, host);
-                startedLookup.result.complete(host);
             });
         } catch (RejectedExecutionException e) {
-            //Too many lookups queued (e.g. a slow DNS server). Keep the entry with the short expiry so requests from this IP don't retry right away.
+            //Too many lookups queued (e.g. a slow DNS server). The next request from this IP tries again.
             logger.debug("Not mapping IP {} to host because too many lookups are pending", ip);
-            startedLookup.result.complete(Optional.empty());
-        }
-        return startedLookup;
-    }
-
-    private void cacheHostLookupOutcome(String ip, HostLookup lookup, Optional<String> host) {
-        synchronized (hostLookups) {
-            //Don't overwrite a newer lookup if this entry expired or was evicted in the meantime
-            if (hostLookups.get(ip) == lookup) {
-                long ttlMinutes = host.isPresent() ? HOST_FOUND_TTL_MINUTES : HOST_NOT_FOUND_TTL_MINUTES;
-                hostLookups.setExpiration(ip, ttlMinutes, TimeUnit.MINUTES);
-            }
+            recentHostLookups.invalidate(ip);
         }
     }
 
-    private static Optional<String> lookUpHostName(String ip) {
+    private static String lookUpHostName(String ip) {
         try {
-            return Optional.ofNullable(InetAddress.getByName(ip).getHostName());
+            return InetAddress.getByName(ip).getHostName();
         } catch (UnknownHostException e) {
-            return Optional.empty();
+            return ip;
         }
-    }
-
-    private record HostLookup(CompletableFuture<Optional<String>> result, long startedAtNanos) {
     }
 }
