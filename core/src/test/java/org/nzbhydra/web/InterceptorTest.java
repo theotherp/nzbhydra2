@@ -1,5 +1,6 @@
 package org.nzbhydra.web;
 
+import com.google.common.util.concurrent.Uninterruptibles;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,12 +15,15 @@ import org.nzbhydra.misc.UserAgentMapper;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-import java.util.Optional;
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.hamcrest.Matchers.equalTo;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 @ExtendWith(MockitoExtension.class)
 class InterceptorTest {
@@ -132,18 +136,40 @@ class InterceptorTest {
     }
 
     @Test
+    void shouldUseIpWithoutWaitingUntilHostIsKnown() throws Exception {
+        enableMapIpToHost();
+        CountDownLatch release = new CountDownLatch(1);
+        testee.hostNameLookup = ip -> {
+            Uninterruptibles.awaitUninterruptibly(release, 30, TimeUnit.SECONDS);
+            return "client.example.org";
+        };
+
+        try {
+            //No lookup finishes before it's released. Many IPs so that even a short wait per request would add up to more than the timeout.
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+                for (int i = 1; i <= 40; i++) {
+                    String ip = "203.0.113." + i;
+                    assertThat(getMappedIp(ip)).isEqualTo(ip);
+                }
+            });
+        } finally {
+            release.countDown();
+        }
+
+        await().untilAsserted(() -> assertThat(getMappedIp()).isEqualTo("client.example.org"));
+    }
+
+    @Test
     void shouldLookUpHostOnlyOnceForSameIp() throws Exception {
         enableMapIpToHost();
         AtomicInteger lookups = new AtomicInteger();
         testee.hostNameLookup = ip -> {
             lookups.incrementAndGet();
-            return Optional.of("client.example.org");
+            return "client.example.org";
         };
 
-        testee.preHandle(requestFromIp("203.0.113.7"), new MockHttpServletResponse(), new Object());
-        assertThat(SessionStorage.IP.get()).isEqualTo("client.example.org");
-        testee.preHandle(requestFromIp("203.0.113.7"), new MockHttpServletResponse(), new Object());
-        assertThat(SessionStorage.IP.get()).isEqualTo("client.example.org");
+        await().untilAsserted(() -> assertThat(getMappedIp()).isEqualTo("client.example.org"));
+        assertThat(getMappedIp()).isEqualTo("client.example.org");
 
         assertThat(lookups.get()).isEqualTo(1);
     }
@@ -154,46 +180,37 @@ class InterceptorTest {
         AtomicInteger lookups = new AtomicInteger();
         testee.hostNameLookup = ip -> {
             lookups.incrementAndGet();
-            return Optional.empty();
+            return ip;
         };
 
-        testee.preHandle(requestFromIp("203.0.113.7"), new MockHttpServletResponse(), new Object());
-        assertThat(SessionStorage.IP.get()).isEqualTo("203.0.113.7");
-        testee.preHandle(requestFromIp("203.0.113.7"), new MockHttpServletResponse(), new Object());
-        assertThat(SessionStorage.IP.get()).isEqualTo("203.0.113.7");
+        assertThat(getMappedIp()).isEqualTo("203.0.113.7");
+        await().untilAtomic(lookups, equalTo(1));
+        assertThat(getMappedIp()).isEqualTo("203.0.113.7");
 
+        assertThat(testee.recentHostLookups.asMap()).containsOnlyKeys("203.0.113.7");
         assertThat(lookups.get()).isEqualTo(1);
     }
 
     @Test
-    void shouldFallBackToIpWithinCapAndCacheTimedOutLookup() throws Exception {
+    void shouldKeepUsingOldHostWhileItIsLookedUpAgain() throws Exception {
         enableMapIpToHost();
-        AtomicInteger lookups = new AtomicInteger();
+        testee.hostNameLookup = ip -> "old.example.org";
+        await().untilAsserted(() -> assertThat(getMappedIp()).isEqualTo("old.example.org"));
+
         CountDownLatch release = new CountDownLatch(1);
         testee.hostNameLookup = ip -> {
-            lookups.incrementAndGet();
-            try {
-                release.await(30, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            return Optional.of("client.example.org");
+            Uninterruptibles.awaitUninterruptibly(release, 30, TimeUnit.SECONDS);
+            return "new.example.org";
         };
+        //Same as the entry expiring
+        testee.recentHostLookups.invalidateAll();
 
         try {
-            long start = System.nanoTime();
-            testee.preHandle(requestFromIp("203.0.113.7"), new MockHttpServletResponse(), new Object());
-            long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-            assertThat(SessionStorage.IP.get()).isEqualTo("203.0.113.7");
-            //The cap is 500ms; the bound is generous so a busy build machine doesn't make this flaky
-            assertThat(elapsedMillis).isLessThan(5000);
-
-            testee.preHandle(requestFromIp("203.0.113.7"), new MockHttpServletResponse(), new Object());
-            assertThat(SessionStorage.IP.get()).isEqualTo("203.0.113.7");
-            assertThat(lookups.get()).isEqualTo(1);
+            assertThat(getMappedIp()).isEqualTo("old.example.org");
         } finally {
             release.countDown();
         }
+        await().untilAsserted(() -> assertThat(getMappedIp()).isEqualTo("new.example.org"));
     }
 
     @Test
@@ -201,13 +218,22 @@ class InterceptorTest {
         AtomicInteger lookups = new AtomicInteger();
         testee.hostNameLookup = ip -> {
             lookups.incrementAndGet();
-            return Optional.of("client.example.org");
+            return "client.example.org";
         };
 
         testee.preHandle(requestFromIp("203.0.113.7"), new MockHttpServletResponse(), new Object());
 
         assertThat(SessionStorage.IP.get()).isEqualTo("203.0.113.7");
         assertThat(lookups.get()).isZero();
+    }
+
+    private String getMappedIp() throws Exception {
+        return getMappedIp("203.0.113.7");
+    }
+
+    private String getMappedIp(String ip) throws Exception {
+        testee.preHandle(requestFromIp(ip), new MockHttpServletResponse(), new Object());
+        return SessionStorage.IP.get();
     }
 
     private void enableMapIpToHost() {
