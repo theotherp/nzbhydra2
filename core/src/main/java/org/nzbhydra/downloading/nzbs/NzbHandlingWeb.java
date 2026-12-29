@@ -103,7 +103,7 @@ public class NzbHandlingWeb {
     @RequestMapping(value = "/internalapi/nfo/{guid}", produces = MediaType.APPLICATION_JSON_VALUE)
     @Secured({"ROLE_USER"})
     public NfoResult getNfo(@PathVariable("guid") String guid) throws IndexerAccessException, InvalidSearchResultIdException {
-        return fileHandler.getNfo(DownloadIdentifier.parse(guid, true).searchResultId());
+        return fileHandler.getNfo(DownloadIdentifier.parse(guid, true).searchResultId(), SearchSource.INTERNAL);
     }
 
     /**
