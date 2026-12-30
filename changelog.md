@@ -1,3 +1,15 @@
+### v9.7.0 (2026-12-30)
+
+**Feature** Adding a newznab or torznab indexer whose host mistakenly ends with /api now works; the host is corrected automatically.
+
+**Fix** Requests are no longer delayed while the client&apos;s host name is looked up.
+
+**Fix** NFO files can now be retrieved through the external API using t=getnfo.
+
+**Feature** Added a preset for the SearchNZB indexer.
+
+
+
 ### v9.6.0 (2026-12-21)
 
 **Fix** Redirected NZB downloads no longer fail when the indexer&apos;s link ends with whitespace.
