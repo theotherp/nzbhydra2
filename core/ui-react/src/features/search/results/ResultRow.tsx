@@ -10,7 +10,17 @@ import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
 import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type {SxProps, Theme} from "@mui/material";
-import {Box, Checkbox, Chip, IconButton, Popover, Stack, TableCell, TableRow, Tooltip,} from "@mui/material";
+import {
+    Box,
+    Checkbox,
+    Chip,
+    IconButton,
+    Popover,
+    Stack,
+    TableCell,
+    TableRow,
+    Tooltip,
+} from "@mui/material";
 import type {VisibilityState} from "@tanstack/react-table";
 import type {
     FocusEvent as ReactFocusEvent,
@@ -23,12 +33,23 @@ import {memo, useState} from "react";
 import {isAbsoluteCoverUrl, type SearchResult} from "../../../api/search";
 import type {ApiTransport} from "../../../api/transport";
 import {hoverWash} from "../../../app/theme";
-import type {Downloader, downloadSettings,} from "../../../domain/downloads/actions";
+import type {
+    Downloader,
+    downloadSettings,
+} from "../../../domain/downloads/actions";
 import {CoverLightbox} from "./CoverLightbox";
 import {DirectDownloadActions} from "./DownloadActions";
-import {buildQualityTooltipSections, qualityBadgeSeverity, resultQualityRating,} from "./qualityBadge";
+import {
+    buildQualityTooltipSections,
+    qualityBadgeSeverity,
+    resultQualityRating,
+} from "./qualityBadge";
 import {ResultDetailLinks} from "./ResultDetailLinks";
-import {hasLanguageInfo, languageSummary, languageSummaryText,} from "./resultLanguages";
+import {
+    hasLanguageInfo,
+    languageSummary,
+    languageSummaryText,
+} from "./resultLanguages";
 import {formatResultDetails, formatResultSize} from "./resultTable";
 import {SendToBlackHoleButton} from "./SendToBlackHoleButton";
 import {SendToDownloaderButtons} from "./SendToDownloaderButtons";

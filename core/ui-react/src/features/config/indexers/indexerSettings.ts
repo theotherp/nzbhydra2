@@ -1,5 +1,12 @@
-import type {IndexerCapsCheckResult, IndexerValues,} from "../../../api/config/indexers";
-import type {ConfigFieldPath, SettingOption, SettingValidator,} from "../components";
+import type {
+    IndexerCapsCheckResult,
+    IndexerValues,
+} from "../../../api/config/indexers";
+import type {
+    ConfigFieldPath,
+    SettingOption,
+    SettingValidator,
+} from "../components";
 
 /**
  * `F-CONFIG-INDEXERS`' vocabulary-independent data and rules: legacy's ordering,

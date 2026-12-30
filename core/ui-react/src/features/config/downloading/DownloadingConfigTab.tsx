@@ -3,7 +3,13 @@ import {useWatch} from "react-hook-form";
 
 import type {ConfigValues} from "../../../api/config/schema";
 import {ApiTransport} from "../../../api/transport";
-import {ConfigFieldset, FileBrowserSetting, SelectSetting, SwitchSetting, TextSetting,} from "../components";
+import {
+    ConfigFieldset,
+    FileBrowserSetting,
+    SelectSetting,
+    SwitchSetting,
+    TextSetting,
+} from "../components";
 import {indexedSetting} from "../settingsSearch/settingsIndex";
 import {DownloadersSection} from "./DownloadersSection";
 import {

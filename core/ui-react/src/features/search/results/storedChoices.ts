@@ -6,7 +6,10 @@
 import type {SortingState} from "@tanstack/react-table";
 
 import {readItem} from "../../../domain/storage/browserStorage";
-import {readSection, userPreferences,} from "../../../services/preferences/userPreferences";
+import {
+    readSection,
+    userPreferences,
+} from "../../../services/preferences/userPreferences";
 
 // ADR-0057: the choices are the `searchResults` section of the user's
 // preferences. This key is read once, to migrate this browser's payload.
