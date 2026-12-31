@@ -26,6 +26,7 @@ import org.nzbhydra.searching.db.SearchResultRepository;
 import org.nzbhydra.tasks.HydraTask;
 import org.nzbhydra.web.UrlCalculator;
 import org.nzbhydra.webaccess.HydraOkHttp3ClientHttpRequestFactory;
+import org.nzbhydra.webaccess.RetryAfter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +56,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -176,6 +178,7 @@ public class FileHandler {
                 final Set<SearchResultEntity> similarResults = searchResultRepository.findAllByTitleLikeIgnoreCase(result.getTitle().replaceAll("[ .\\-_]", "_"));
                 final Optional<SearchResultEntity> similarResult = similarResults.stream()
                         .filter(x -> x != result && !alreadyTriedDownloading.contains(x))
+                        .filter(x -> getRateLimitWait(x).isEmpty())
                         .findFirst();
                 if (similarResult.isPresent()) {
                     logger.info("Falling back from failed download to similar result {}", similarResult.get());
@@ -193,6 +196,62 @@ public class FileHandler {
         }
     }
 
+    /**
+     * Downloads one of several files requested by the user at once. If the indexer is rate limited for a short time only
+     * this waits and tries it once more.
+     *
+     * @param waitBudget Must be shared by all files of the bulk download
+     */
+    public DownloadResult getFileForBulk(SearchResultEntity result, RateLimitWaitBudget waitBudget) {
+        return downloadForBulk(result, waitBudget, () -> getFileByResult(FileDownloadAccessType.PROXY, SearchSource.INTERNAL, result));
+    }
+
+    /**
+     * Like {@link #getFileForBulk} but with a custom way to download the file.
+     */
+    public DownloadResult downloadForBulk(SearchResultEntity result, RateLimitWaitBudget waitBudget, Supplier<DownloadResult> download) {
+        try {
+            //The previous file may have triggered the rate limit
+            waitForRateLimit(result, waitBudget);
+            final DownloadResult downloadResult = download.get();
+            if (downloadResult.isSuccessful() || !waitForRateLimit(result, waitBudget)) {
+                return downloadResult;
+            }
+            return download.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return DownloadResult.createErrorResult("Interrupted while waiting for rate limited indexer " + result.getIndexer().getName());
+        }
+    }
+
+    /**
+     * @return true if the indexer is rate limited and this waited until it may be called again
+     */
+    private boolean waitForRateLimit(SearchResultEntity result, RateLimitWaitBudget waitBudget) throws InterruptedException {
+        final Optional<Duration> wait = getRateLimitWait(result);
+        if (wait.isEmpty() || !waitBudget.tryUse(wait.get())) {
+            return false;
+        }
+        logger.info("Waiting {}ms because indexer {} is rate limited", wait.get().toMillis(), result.getIndexer().getName());
+        sleep(wait.get());
+        return true;
+    }
+
+    protected void sleep(Duration duration) throws InterruptedException {
+        //One more because the duration may contain a fraction of a millisecond
+        Thread.sleep(duration.toMillis() + 1);
+    }
+
+    private Optional<Duration> getRateLimitWait(SearchResultEntity result) {
+        return getRateLimitWait(searchModuleProvider.getIndexerByName(result.getIndexer().getName()));
+    }
+
+    private static Optional<Duration> getRateLimitWait(Indexer<?> indexer) {
+        return indexer.getRateLimitedUntil(IndexerApiAccessType.NZB)
+                .map(x -> Duration.between(Instant.now(), x))
+                .filter(x -> x.compareTo(Duration.ZERO) > 0);
+    }
+
     public DownloadResult handleContentDownload(SearchSource accessSource, SearchResultEntity result) throws MagnetLinkRedirectException {
         if (result.getLink().contains("magnet:")) {
             logger.warn("Unable to download magnet link as file");
@@ -203,17 +262,24 @@ public class FileHandler {
         try {
             downloadedFile = downloadFile(result);
         } catch (DownloadException e) {
-            //LATER get status code and use that
-            logger.error("Error while downloading NZB from URL {}: Status code: {}. Message: {}", result.getLink(), e.getStatus(), e.getMessage());
+            if (e.isIndexerContacted()) {
+                //LATER get status code and use that
+                logger.error("Error while downloading NZB from URL {}: Status code: {}. Message: {}", result.getLink(), e.getStatus(), e.getMessage());
+            } else {
+                logger.warn("Not downloading \"{}\": {}", result.getTitle(), e.getMessage());
+            }
             FileDownloadEntity downloadEntity = new FileDownloadEntity(result, FileDownloadAccessType.PROXY, accessSource, FileDownloadStatus.NZB_DOWNLOAD_ERROR, e.getMessage());
 
             if (configProvider.getBaseConfig().getMain().isKeepHistory()) {
                 downloadRepository.save(downloadEntity);
             }
-            shortRepository.save(new IndexerApiAccessEntityShort(result.getIndexer(), false, IndexerApiAccessType.NZB));
-
-            publishEvents(result, downloadEntity);
-            return DownloadResult.createErrorResult("An error occurred while downloading " + result.getTitle() + " from indexer " + result.getIndexer().getName(), HttpStatusCode.valueOf(e.getStatus()), downloadEntity);
+            if (e.isIndexerContacted()) {
+                shortRepository.save(new IndexerApiAccessEntityShort(result.getIndexer(), false, IndexerApiAccessType.NZB));
+                publishEvents(result, downloadEntity);
+            }
+            final DownloadResult errorResult = DownloadResult.createErrorResult("An error occurred while downloading " + result.getTitle() + " from indexer " + result.getIndexer().getName(), HttpStatusCode.valueOf(e.getStatus()), downloadEntity);
+            errorResult.setRetryAfter(e.getRetryAfter());
+            return errorResult;
         }
 
         long responseTime = stopwatch.elapsed(TimeUnit.MILLISECONDS);
@@ -315,6 +381,7 @@ public class FileHandler {
         final List<Long> successfulIds = new ArrayList<>();
         final List<Long> failedIds = new ArrayList<>();
         final List<String> invalidIds = new ArrayList<>();
+        final RateLimitWaitBudget waitBudget = new RateLimitWaitBudget();
 
         for (String guid : guids) {
             DownloadResult result;
@@ -327,7 +394,7 @@ public class FileHandler {
                 final IndexerConfig indexerConfig = configProvider.getIndexerByName(searchResult.getIndexer().getName());
                 final FileDownloadAccessType accessType = indexerSpecificDownloadExceptions.getAccessTypeForIndexer(indexerConfig, FileDownloadAccessType.PROXY, searchResult);
                 if (accessType == FileDownloadAccessType.PROXY) {
-                    result = getFileByResult(FileDownloadAccessType.PROXY, SearchSource.INTERNAL, searchResult);
+                    result = getFileForBulk(searchResult, waitBudget);
                 } else {
                     logger.info("Can't download NZB from indexer {} because it forbids direct access from NZBHydra", indexerConfig.getName());
                     failedIds.add(searchResultId);
@@ -476,6 +543,11 @@ public class FileHandler {
 
 
     protected DownloadedFile downloadFile(SearchResultEntity result) throws MagnetLinkRedirectException, DownloadException {
+        final Indexer<?> indexer = searchModuleProvider.getIndexerByName(result.getIndexer().getName());
+        final Optional<Duration> wait = getRateLimitWait(indexer);
+        if (wait.isPresent()) {
+            throw new DownloadException(result.getLink(), 429, "Indexer " + result.getIndexer().getName() + " is rate limited", wait.get(), false);
+        }
         return downloadFile(result, result.getLink(), 0);
     }
 
@@ -496,6 +568,9 @@ public class FileHandler {
             if (response.isRedirect()) {
                 return handleRedirect(result, url, response, redirectCount);
             }
+            if (response.code() == 429) {
+                throw handleRateLimit(result, indexerByName, url, response);
+            }
             if (!response.isSuccessful()) {
                 throw new DownloadException(url, response.code(), response.message());
             }
@@ -508,6 +583,17 @@ public class FileHandler {
             logger.error("Error downloading result", e);
             throw new DownloadException(url, 500, "IOException: " + e.getMessage());
         }
+    }
+
+    private static DownloadException handleRateLimit(SearchResultEntity result, Indexer<?> indexer, String url, Response response) {
+        Duration retryAfter = RetryAfter.parse(response.header("Retry-After"), Instant.now());
+        final HttpUrl originalUrl = HttpUrl.parse(result.getLink());
+        if (originalUrl != null && originalUrl.host().equals(response.request().url().host())) {
+            //Otherwise we were redirected and it's not the indexer that is rate limited
+            indexer.handleRateLimit(retryAfter, "Too many requests while downloading. Code: 429", IndexerApiAccessType.NZB);
+            retryAfter = getRateLimitWait(indexer).orElse(retryAfter);
+        }
+        return new DownloadException(url, response.code(), response.message(), retryAfter, true);
     }
 
     /**

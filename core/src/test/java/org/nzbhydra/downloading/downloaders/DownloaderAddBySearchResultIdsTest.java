@@ -363,7 +363,7 @@ class DownloaderAddBySearchResultIdsTest {
         when(configProvider.getBaseConfig()).thenReturn(baseConfig);
         when(indexerSpecificDownloadExceptions.getAccessTypeForIndexer(any(), any(), any())).thenReturn(FileDownloadAccessType.PROXY);
         FileDownloadEntity download = new FileDownloadEntity();
-        when(fileHandler.getFileByResult(any(), any(), eq(searchResult))).thenReturn(DownloadResult.createSuccessfulDownloadResult("Some title", new byte[]{1}, download));
+        when(fileHandler.getFileForBulk(eq(searchResult), any())).thenReturn(DownloadResult.createSuccessfulDownloadResult("Some title", new byte[]{1}, download));
         return download;
     }
 

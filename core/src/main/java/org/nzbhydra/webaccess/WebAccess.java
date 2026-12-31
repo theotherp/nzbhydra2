@@ -27,6 +27,7 @@ import java.io.InterruptedIOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -137,7 +138,7 @@ public class WebAccess {
                     if (Strings.isBlank(message)) {
                         message = "Error 429 (Too many requests or API call limit exceeded)";
                     }
-                    throw new WebAccessException(message, bodyAsString, response.code());
+                    throw new WebAccessException(message, bodyAsString, response.code(), RetryAfter.parse(response.header("Retry-After"), Instant.now()));
                 }
                 //Debug only because the whole body is rarely needed
                 logger.debug("URL call to {} returned {}: {}\n{}", url, response.code(), response.message(), bodyAsString);

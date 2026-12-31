@@ -336,6 +336,9 @@ public class ExternalApi {
             return errorResponse(params.getO(), "300", "Invalid or outdated search result ID");
         }
         if (!downloadResult.isSuccessful()) {
+            if (downloadResult.getStatusCode().isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS)) {
+                return downloadResult.getAsResponseEntity();
+            }
             throw new UnknownErrorException(downloadResult.getError());
         }
 

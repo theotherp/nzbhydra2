@@ -23,6 +23,7 @@ import org.nzbhydra.indexers.SearchRequestIdConverter;
 import org.nzbhydra.indexers.exceptions.IndexerAccessException;
 import org.nzbhydra.indexers.exceptions.IndexerNoIdConversionPossibleException;
 import org.nzbhydra.indexers.exceptions.IndexerParsingException;
+import org.nzbhydra.indexers.exceptions.IndexerRateLimitedException;
 import org.nzbhydra.indexers.exceptions.IndexerSearchAbortedException;
 import org.nzbhydra.indexers.torbox.mapping.TorboxResult;
 import org.nzbhydra.indexers.torbox.mapping.TorboxResultType;
@@ -150,6 +151,9 @@ public class Torbox extends Indexer<Torbox.UsenetAndTorrentResponse> {
         Optional<TorboxSearchResponse> usenetResponse = getResultWithTimeout(usenetFuture);
         Optional<TorboxSearchResponse> torrentResponse = getResultWithTimeout(torrentFuture);
         if (usenetResponse.isEmpty() && torrentResponse.isEmpty()) {
+            if (isRateLimited(usenetFuture) && isRateLimited(torrentFuture)) {
+                throw new IndexerRateLimitedException("Torbox is rate limited");
+            }
             throw new IndexerAccessException("Usenet and torrent search failed");
         }
         UsenetAndTorrentResponse response = new UsenetAndTorrentResponse(usenetResponse.orElse(new TorboxSearchResponse()), torrentResponse.orElse(new TorboxSearchResponse()));
@@ -161,8 +165,16 @@ public class Torbox extends Indexer<Torbox.UsenetAndTorrentResponse> {
         URI url = builder.build().toUri();
 
         info("Calling {}", url.toString());
-        TorboxSearchResponse usenetResponse = getAndStoreResultToDatabase(url, TorboxSearchResponse.class, IndexerApiAccessType.SEARCH);
-        return usenetResponse;
+        try {
+            return getAndStoreResultToDatabase(url, TorboxSearchResponse.class, IndexerApiAccessType.SEARCH);
+        } catch (IndexerAccessException e) {
+            if (getRateLimitCause(e) != null) {
+                //The exception is not passed on to search() which usually handles this
+                handleIndexerAccessException(e, IndexerApiAccessType.SEARCH);
+                throw new IndexerRateLimitedException(e.getMessage());
+            }
+            throw e;
+        }
     }
 
 
@@ -234,8 +246,27 @@ public class Torbox extends Indexer<Torbox.UsenetAndTorrentResponse> {
             int timeoutSeconds = TorboxHttpRequestFactory.TIMEOUT_SECONDS;
             return Optional.of(future.get(timeoutSeconds, TimeUnit.SECONDS));
         } catch (ExecutionException | InterruptedException | TimeoutException e) {
-            log.error("Error searching torbox", e);
+            if (e.getCause() instanceof IndexerRateLimitedException) {
+                debug(e.getCause().getMessage());
+            } else {
+                log.error("Error searching torbox", e);
+            }
             return Optional.empty();
+        }
+    }
+
+    private static boolean isRateLimited(Future<?> future) {
+        if (!future.isDone()) {
+            return false;
+        }
+        try {
+            future.get();
+            return false;
+        } catch (ExecutionException e) {
+            return e.getCause() instanceof IndexerRateLimitedException;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 

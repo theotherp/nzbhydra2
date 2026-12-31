@@ -25,6 +25,7 @@ import org.nzbhydra.downloading.FileDownloadStatus;
 import org.nzbhydra.downloading.FileHandler;
 import org.nzbhydra.downloading.IndexerSpecificDownloadExceptions;
 import org.nzbhydra.downloading.InvalidSearchResultIdException;
+import org.nzbhydra.downloading.RateLimitWaitBudget;
 import org.nzbhydra.downloading.downloadurls.DownloadLink;
 import org.nzbhydra.downloading.downloadurls.DownloadUrlBuilder;
 import org.nzbhydra.downloading.exceptions.DownloaderException;
@@ -178,7 +179,7 @@ public abstract class Downloader {
         if (addingType == NzbAddingType.UPLOAD && accessTypeForIndexer == FileDownloadAccessType.PROXY) {
             logger.debug("Adding type UPLOAD and file download access type PROXY for downloader {} and indexer {}", getName(), indexerConfig.getName());
             // As we need to get the NZB and send it to the downloader there's no difference between redirect or proxy
-            DownloadResult result = fileHandler.getFileByResult(FileDownloadAccessType.PROXY, SearchSource.INTERNAL, searchResult); //Uploading NZBs can only be done via proxying
+            DownloadResult result = fileHandler.getFileForBulk(searchResult, results.waitBudget); //Uploading NZBs can only be done via proxying
             if (result.isSuccessful()) {
                 String externalId;
                 try {
@@ -316,6 +317,7 @@ public abstract class Downloader {
         private final Set<SearchResultEntity> missedNzbs = new HashSet<>();
         private final Set<Long> failedSearchResultIds = new HashSet<>();
         private final Set<String> invalidIds = new LinkedHashSet<>();
+        private final RateLimitWaitBudget waitBudget = new RateLimitWaitBudget();
 
         private void mergeMissedNzbsIntoFailedIds() {
             failedSearchResultIds.addAll(missedNzbs.stream().map(SearchResultEntity::getHash).collect(Collectors.toSet()));

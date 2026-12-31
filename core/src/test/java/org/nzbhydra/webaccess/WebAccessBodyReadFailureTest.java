@@ -1,5 +1,6 @@
 package org.nzbhydra.webaccess;
 
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -176,6 +178,24 @@ public class WebAccessBodyReadFailureTest {
         try {
             socket.close();
         } catch (IOException ignored) {
+        }
+    }
+
+    @Test
+    void shouldPassOnRetryAfterOfRateLimitedCall() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.getResponseHeaders().add("Retry-After", "30");
+            exchange.sendResponseHeaders(429, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            Throwable thrown = catchThrowable(() -> webAccess.callUrl("http://127.0.0.1:" + server.getAddress().getPort(), Collections.emptyMap(), 10));
+
+            assertThat(thrown).isInstanceOfSatisfying(WebAccessException.class, e -> assertThat(e.getRetryAfter()).hasSeconds(30));
+        } finally {
+            server.stop(0);
         }
     }
 }

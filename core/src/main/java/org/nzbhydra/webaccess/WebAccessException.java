@@ -6,6 +6,7 @@ import lombok.Getter;
 import org.apache.logging.log4j.util.Strings;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -16,6 +17,11 @@ public class WebAccessException extends IOException {
     private String body;
     @Getter
     private int code;
+    /**
+     * How long the server asked to wait before the next request. Null if it didn't.
+     */
+    @Getter
+    private Duration retryAfter;
 
     public WebAccessException(Exception e) {
         super(e);
@@ -31,6 +37,11 @@ public class WebAccessException extends IOException {
         this.message = responseMessage;
         this.body = body;
         this.code = code;
+    }
+
+    public WebAccessException(String responseMessage, String body, int code, Duration retryAfter) {
+        this(responseMessage, body, code);
+        this.retryAfter = retryAfter;
     }
 
     public String getMessage() {

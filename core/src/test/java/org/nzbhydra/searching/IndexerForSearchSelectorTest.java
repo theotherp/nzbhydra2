@@ -660,5 +660,18 @@ public class IndexerForSearchSelectorTest {
         assertTrue(testee.isInTime("mo-sa"));
     }
 
+    @Test
+    void shouldTellThatIndexerIsRateLimited() {
+        indexerConfigMock.setState(IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY);
+        indexerConfigMock.setConfigComplete(true);
+        indexerConfigMock.setDisabledUntil(Instant.now().plusSeconds(60).toEpochMilli());
+        when(searchRequest.getSource()).thenReturn(SearchSource.INTERNAL);
+        assertThat(testee.checkInternalAndNotEvenShown(indexer)).isFalse();
 
+        when(indexer.getRateLimitedUntil(any())).thenReturn(Optional.of(Instant.now().plusSeconds(60)));
+
+        assertThat(testee.checkInternalAndNotEvenShown(indexer)).isTrue();
+        assertThat(testee.checkIndexerStatus(indexer)).isFalse();
+        assertThat(testee.notSelectedIndersWithReason).containsEntry(indexer, "Rate limited by the indexer");
+    }
 }

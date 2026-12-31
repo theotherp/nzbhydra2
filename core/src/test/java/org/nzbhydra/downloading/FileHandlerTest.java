@@ -17,6 +17,7 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.nzbhydra.config.BaseConfig;
+import org.nzbhydra.config.BaseConfigHandler;
 import org.nzbhydra.config.ConfigProvider;
 import org.nzbhydra.config.SearchSource;
 import org.nzbhydra.config.downloading.DownloadType;
@@ -24,6 +25,7 @@ import org.nzbhydra.config.downloading.FileDownloadAccessType;
 import org.nzbhydra.config.indexer.IndexerConfig;
 import org.nzbhydra.indexers.Indexer;
 import org.nzbhydra.indexers.IndexerApiAccessEntityShortRepository;
+import org.nzbhydra.indexers.IndexerApiAccessType;
 import org.nzbhydra.indexers.IndexerEntity;
 import org.nzbhydra.indexers.NfoResult;
 import org.nzbhydra.misc.TempFileProvider;
@@ -31,12 +33,15 @@ import org.nzbhydra.searching.SearchModuleProvider;
 import org.nzbhydra.searching.db.SearchResultEntity;
 import org.nzbhydra.searching.db.SearchResultRepository;
 import org.nzbhydra.webaccess.HydraOkHttp3ClientHttpRequestFactory;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Enumeration;
@@ -46,6 +51,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -56,11 +62,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -86,6 +95,8 @@ class FileHandlerTest {
     private HydraOkHttp3ClientHttpRequestFactory clientHttpRequestFactory;
     @Mock
     private LinkAddTracker linkAddTracker;
+    @Mock
+    private IndexerSpecificDownloadExceptions indexerSpecificDownloadExceptions;
 
     @InjectMocks
     private FileHandler testee;
@@ -476,5 +487,156 @@ class FileHandlerTest {
             builder.header("location", location);
         }
         return builder.build();
+    }
+
+    /**
+     * Returns the actual indexer mock, which starts to report the rate limit once it was told about one
+     */
+    private Indexer<?> mockRateLimitedHttp(List<Request> requests, java.util.function.Function<Request, Response> responseProvider) {
+        mockHttp(request -> {
+            requests.add(request);
+            return responseProvider.apply(request);
+        });
+        final Indexer<?> indexer = searchModuleProvider.getIndexerByName("indexerName");
+        final AtomicReference<Instant> until = new AtomicReference<>();
+        doAnswer(inv -> {
+            final Duration retryAfter = inv.getArgument(0);
+            until.set(Instant.now().plus(retryAfter));
+            return null;
+        }).when(indexer).handleRateLimit(any(), any(), any());
+        when(indexer.getRateLimitedUntil(IndexerApiAccessType.NZB)).thenAnswer(inv -> Optional.ofNullable(until.get()).filter(x -> x.isAfter(Instant.now())));
+        return indexer;
+    }
+
+    private Response rateLimited(Request request, String retryAfter) {
+        return buildResponse(request, 429, null, null).newBuilder().header("Retry-After", retryAfter).build();
+    }
+
+    @Test
+    void shouldNotDownloadWhileIndexerIsRateLimited() throws Exception {
+        List<Request> requests = new ArrayList<>();
+        Indexer<?> indexer = mockRateLimitedHttp(requests, request -> rateLimited(request, "600"));
+        SearchResultEntity searchResult = newSearchResult("http://127.0.0.1/nzb");
+
+        DownloadResult first = testee.handleContentDownload(SearchSource.API, searchResult);
+        DownloadResult second = testee.handleContentDownload(SearchSource.API, searchResult);
+
+        assertThat(requests).hasSize(1);
+        verify(indexer).handleRateLimit(eq(Duration.ofSeconds(600)), any(), eq(IndexerApiAccessType.NZB));
+        for (DownloadResult result : List.of(first, second)) {
+            assertThat(result.getStatusCode().value()).isEqualTo(429);
+            assertThat(result.getRetryAfter()).isBetween(Duration.ofSeconds(590), Duration.ofSeconds(600));
+        }
+        verify(shortRepository, times(1)).save(any());
+        verify(downloadRepository, times(2)).save(any());
+    }
+
+    @Test
+    void shouldNotPauseIndexerWhenRedirectTargetIsRateLimited() {
+        List<Request> requests = new ArrayList<>();
+        Indexer<?> indexer = mockRateLimitedHttp(requests, request -> request.url().host().equals("127.0.0.1")
+            ? buildResponse(request, 302, "http://example.com/nzb", null)
+            : rateLimited(request, "600"));
+
+        assertThatThrownBy(() -> testee.downloadFile(newSearchResult("http://127.0.0.1/nzb")))
+            .isInstanceOfSatisfying(DownloadException.class, e -> assertThat(e.getRetryAfter()).hasSeconds(600));
+
+        verify(indexer, never()).handleRateLimit(any(), any(), any());
+    }
+
+    @Test
+    void shouldNotFallBackToResultOfRateLimitedIndexer() {
+        when(indexerSpecificDownloadExceptions.getAccessTypeForIndexer(any(), any(), any())).thenReturn(FileDownloadAccessType.PROXY);
+        List<Request> requests = new ArrayList<>();
+        mockRateLimitedHttp(requests, request -> rateLimited(request, "600"));
+        when(searchResultRepository.findAllByTitleLikeIgnoreCase(any())).thenReturn(Set.of(newSearchResult("http://127.0.0.1/other")));
+
+        DownloadResult result = testee.getFileByResult(FileDownloadAccessType.PROXY, SearchSource.API, newSearchResult("http://127.0.0.1/nzb"));
+
+        assertThat(result.getStatusCode().value()).isEqualTo(429);
+        assertThat(requests).hasSize(1);
+        verify(downloadRepository, times(1)).save(any());
+    }
+
+    @Test
+    void shouldWaitForShortRateLimitOnlyInBulkDownload() throws Exception {
+        when(indexerSpecificDownloadExceptions.getAccessTypeForIndexer(any(), any(), any())).thenReturn(FileDownloadAccessType.PROXY);
+        List<Request> requests = new ArrayList<>();
+        mockRateLimitedHttp(requests, request -> requests.size() == 1 ? rateLimited(request, "1") : buildResponse(request, 200, null, "nzb".getBytes()));
+
+        DownloadResult result = testee.getFileForBulk(newSearchResult("http://127.0.0.1/nzb"), new RateLimitWaitBudget());
+
+        assertThat(result.isSuccessful()).isTrue();
+        assertThat(requests).hasSize(2);
+    }
+
+    @Test
+    void shouldNotWaitForLongRateLimitInBulkDownload() throws Exception {
+        when(indexerSpecificDownloadExceptions.getAccessTypeForIndexer(any(), any(), any())).thenReturn(FileDownloadAccessType.PROXY);
+        List<Request> requests = new ArrayList<>();
+        mockRateLimitedHttp(requests, request -> rateLimited(request, "600"));
+        FileHandler spy = spy(testee);
+        RateLimitWaitBudget waitBudget = new RateLimitWaitBudget();
+
+        assertThat(spy.getFileForBulk(newSearchResult("http://127.0.0.1/nzb"), waitBudget).isSuccessful()).isFalse();
+        assertThat(spy.getFileForBulk(newSearchResult("http://127.0.0.1/nzb2"), waitBudget).isSuccessful()).isFalse();
+
+        assertThat(requests).hasSize(1);
+        verify(spy, never()).sleep(any());
+    }
+
+    @Test
+    void shouldLimitTotalWaitOfBulkDownload() {
+        RateLimitWaitBudget waitBudget = new RateLimitWaitBudget();
+
+        assertThat(waitBudget.tryUse(Duration.ofSeconds(11))).isFalse();
+        for (int i = 0; i < 6; i++) {
+            assertThat(waitBudget.tryUse(Duration.ofSeconds(10))).isTrue();
+        }
+        assertThat(waitBudget.tryUse(Duration.ofSeconds(1))).isFalse();
+    }
+
+    @Test
+    void shouldShareWaitBudgetBetweenAllFilesOfZip() throws Exception {
+        when(configProvider.getIndexerByName(any())).thenReturn(new IndexerConfig());
+        when(indexerSpecificDownloadExceptions.getAccessTypeForIndexer(any(), any(), any())).thenReturn(FileDownloadAccessType.PROXY);
+        when(searchResultRepository.findByHash(anyLong())).thenAnswer(inv -> Optional.of(newSearchResult("http://127.0.0.1/nzb")));
+        mockRateLimitedHttp(new ArrayList<>(), request -> rateLimited(request, "10"));
+        FileHandler spy = spy(testee);
+        List<Duration> waits = new ArrayList<>();
+        doAnswer(inv -> waits.add(inv.getArgument(0))).when(spy).sleep(any());
+
+        FileZipResponse response = spy.getFilesAsZip(List.of("1", "2", "3", "4", "5"));
+
+        assertThat(response.isSuccessful()).isFalse();
+        //Up to two waits per file would be possible
+        assertThat(waits).hasSize(6);
+        assertThat(waits.stream().reduce(Duration.ZERO, Duration::plus)).isLessThanOrEqualTo(Duration.ofSeconds(60));
+    }
+
+    @Test
+    void shouldPauseActualIndexerAndNotCallItAgain() throws Exception {
+        List<Request> requests = new ArrayList<>();
+        mockHttp(request -> {
+            requests.add(request);
+            return rateLimited(request, "600");
+        });
+        IndexerConfig indexerConfig = new IndexerConfig();
+        indexerConfig.setName("actual indexer");
+        Indexer<?> indexer = mock(Indexer.class, inv -> inv.getMethod().getName().equals("getLogger") ? LoggerFactory.getLogger("test") : inv.callRealMethod());
+        ReflectionTestUtils.setField(indexer, "config", indexerConfig);
+        ReflectionTestUtils.setField(indexer, "configProvider", configProvider);
+        ReflectionTestUtils.setField(indexer, "baseConfigHandler", mock(BaseConfigHandler.class));
+        Mockito.<Indexer<?>>when(searchModuleProvider.getIndexerByName(anyString())).thenReturn(indexer);
+        SearchResultEntity searchResult = newSearchResult("http://127.0.0.1/nzb");
+
+        //Paused after an ordinary error, which downloads ignore
+        indexerConfig.setState(IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY);
+        indexerConfig.setDisabledUntil(Instant.now().plusSeconds(60).toEpochMilli());
+        testee.handleContentDownload(SearchSource.API, searchResult);
+        testee.handleContentDownload(SearchSource.API, searchResult);
+
+        assertThat(requests).hasSize(1);
+        assertThat(Instant.ofEpochMilli(indexerConfig.getDisabledUntil())).isAfter(Instant.now().plusSeconds(590));
     }
 }

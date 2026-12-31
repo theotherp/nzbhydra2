@@ -14,6 +14,7 @@ import org.nzbhydra.indexers.exceptions.IndexerAuthException;
 import org.nzbhydra.indexers.exceptions.IndexerErrorCodeException;
 import org.nzbhydra.indexers.exceptions.IndexerNoIdConversionPossibleException;
 import org.nzbhydra.indexers.exceptions.IndexerParsingException;
+import org.nzbhydra.indexers.exceptions.IndexerRateLimitedException;
 import org.nzbhydra.indexers.exceptions.IndexerSearchAbortedException;
 import org.nzbhydra.indexers.exceptions.IndexerUnreachableException;
 import org.nzbhydra.indexers.status.IndexerLimitRepository;
@@ -44,6 +45,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -75,6 +77,14 @@ public abstract class Indexer<T> {
      * changed while searches on the old instances may still be running. See #1112
      */
     private static final Map<String, Object> DB_LOCKS = new ConcurrentHashMap<>();
+
+    /**
+     * Indexers which returned "too many requests", by name. Static for the same reason as {@link #DB_LOCKS}. Needed in
+     * addition to the disabled state in the config to tell a rate limit, which must be respected by all calls, from a
+     * pause after any other error. Also used as lock for changes of the disabled state. The lock is shared by all
+     * indexers, so events, whose listeners may be slow, must be published after releasing it.
+     */
+    static final Map<String, RateLimit> RATE_LIMITS = new ConcurrentHashMap<>();
 
     /**
      * Set by {@link #buildSearchUrlAndCall(SearchRequest, int, Integer)} while the indexer is called. A successful call
@@ -383,10 +393,28 @@ public abstract class Indexer<T> {
     }
 
     private void reenableAfterSuccessfulCall() {
+        final IndexerReenabledNotificationEvent event;
+        synchronized (RATE_LIMITS) {
+            if (getRateLimitedUntil(IndexerApiAccessType.SEARCH).isPresent()) {
+                //The successful call was made before or at the same time as the one that was rejected
+                return;
+            }
+            event = reenable();
+        }
+        if (event != null) {
+            eventPublisher.publishEvent(event);
+        }
+    }
+
+    /**
+     * @return The event to publish or null if the indexer had not failed before
+     */
+    private IndexerReenabledNotificationEvent reenable() {
+        IndexerReenabledNotificationEvent event = null;
         //New state can only be enabled; if the user had disabled the indexer it wouldn't've been called
         if (getConfig().getDisabledLevel() > 0) {
             debug("Indexer was successfully called after {} failed attempts in a row", getConfig().getDisabledLevel());
-            eventPublisher.publishEvent(new IndexerReenabledNotificationEvent(getConfig().getName(), getConfig().getDisabledAt()));
+            event = new IndexerReenabledNotificationEvent(getConfig().getName(), getConfig().getDisabledAt());
         }
         //Only save if anything changed, otherwise the config file would be rewritten after every successful call
         boolean configChanged = getConfig().getState() != IndexerConfig.State.ENABLED
@@ -402,15 +430,35 @@ public abstract class Indexer<T> {
             getConfig().setDisabledAt(null);
             baseConfigHandler.save(false);
         }
+        return event;
     }
 
     protected void handleFailure(String reason, Boolean disablePermanently, IndexerApiAccessType accessType, Long responseTime, IndexerAccessResult accessResult) {
+        if (!disablePermanently && configProvider.getBaseConfig().getSearching().isIgnoreTemporarilyDisabled()) {
+            return;
+        }
+        final IndexerConfig.State newState;
+        synchronized (RATE_LIMITS) {
+            newState = disableAfterFailure(reason, disablePermanently);
+        }
+        if (newState != null) {
+            eventPublisher.publishEvent(new IndexerDisabledNotificationEvent(indexer.getName(), newState, reason));
+        }
+
+        saveApiAccess(accessType, responseTime, accessResult, false);
+    }
+
+    /**
+     * @return The new state or null if it was not changed because the indexer is already paused
+     */
+    private IndexerConfig.State disableAfterFailure(String reason, boolean disablePermanently) {
         if (disablePermanently) {
             getLogger().warn("Because an unrecoverable error occurred {} will be permanently disabled until reenabled by the user", indexer.getName());
             getConfig().setState(IndexerConfig.State.DISABLED_SYSTEM);
         } else {
-            if (configProvider.getBaseConfig().getSearching().isIgnoreTemporarilyDisabled()) {
-                return;
+            if (getRateLimitedUntil(IndexerApiAccessType.SEARCH).isPresent()) {
+                //Already paused, e.g. by a parallel call. Don't replace the time with a different one
+                return null;
             }
             getConfig().setState(IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY);
             getConfig().setDisabledLevel(getConfig().getDisabledLevel() + 1);
@@ -422,9 +470,108 @@ public abstract class Indexer<T> {
         getConfig().setLastError(reason);
         getConfig().setDisabledAt(Instant.now());
         baseConfigHandler.save(false);
-        eventPublisher.publishEvent(new IndexerDisabledNotificationEvent(indexer.getName(), getConfig().getState(), reason));
+        return getConfig().getState();
+    }
 
-        saveApiAccess(accessType, responseTime, accessResult, false);
+    /**
+     * Pauses the indexer after it returned "too many requests". Doesn't save the API access.
+     *
+     * @param retryAfter How long the indexer asked to wait. If it did, that is no error of the indexer: the pause lasts
+     *                   exactly that long and doesn't count as failure. If null the usual disable periods are used, but
+     *                   several rejected calls during one pause only count once.
+     */
+    public void handleRateLimit(Duration retryAfter, String reason, IndexerApiAccessType accessType) {
+        boolean disabledBecauseOfFailure = false;
+        synchronized (RATE_LIMITS) {
+            final IndexerConfig liveConfig = getLiveConfig();
+            //Must be determined before the state is changed. Limits which the user overruled by reenabling the indexer are dropped
+            final Instant previousLimit = getRateLimitedUntil(IndexerApiAccessType.SEARCH).orElse(null);
+            final Instant previousDownloadsLimit = getRateLimitedUntil(IndexerApiAccessType.NZB).orElse(null);
+            final Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+            //An indexer disabled by the user or permanently must stay that way. It may still be called for downloads
+            final boolean canBePaused = liveConfig.getState() == IndexerConfig.State.ENABLED || liveConfig.getState() == IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY;
+            Instant pausedUntil = null;
+            if (liveConfig.getState() == IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY && liveConfig.getDisabledUntil() != null && liveConfig.getDisabledUntil() > now.toEpochMilli()) {
+                pausedUntil = Instant.ofEpochMilli(liveConfig.getDisabledUntil());
+            }
+
+            final Instant limitedUntil;
+            if (retryAfter != null) {
+                limitedUntil = now.plus(retryAfter).truncatedTo(ChronoUnit.MILLIS);
+            } else if (!canBePaused || configProvider.getBaseConfig().getSearching().isIgnoreTemporarilyDisabled()) {
+                return;
+            } else if (pausedUntil != null) {
+                limitedUntil = pausedUntil;
+            } else {
+                liveConfig.setDisabledLevel(liveConfig.getDisabledLevel() + 1);
+                liveConfig.setDisabledAt(now);
+                limitedUntil = now.plus(DISABLE_PERIODS.get(Math.min(DISABLE_PERIODS.size() - 1, liveConfig.getDisabledLevel())), ChronoUnit.MINUTES);
+                disabledBecauseOfFailure = true;
+            }
+
+            if (canBePaused) {
+                liveConfig.setState(IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY);
+                liveConfig.setDisabledUntil(latest(pausedUntil, limitedUntil).toEpochMilli());
+                liveConfig.setLastError(reason);
+                baseConfigHandler.save(false);
+            }
+            //Without a specified time the search may have used up the API hits, which often doesn't affect downloads
+            final Instant downloadsLimitedUntil = retryAfter != null || accessType == IndexerApiAccessType.NZB ? limitedUntil : null;
+            RATE_LIMITS.put(getName(), new RateLimit(latest(previousLimit, limitedUntil), latest(previousDownloadsLimit, downloadsLimitedUntil)));
+            getLogger().warn("{} reported too many requests and will not be used until {}", getName(), limitedUntil);
+        }
+        if (disabledBecauseOfFailure) {
+            eventPublisher.publishEvent(new IndexerDisabledNotificationEvent(getName(), IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY, reason));
+        }
+    }
+
+    /**
+     * @param accessType The type of the intended call
+     * @return The time until which the indexer must not be called because it reported too many requests. Empty if it may be called.
+     */
+    public Optional<Instant> getRateLimitedUntil(IndexerApiAccessType accessType) {
+        if (config == null || getName() == null) {
+            return Optional.empty();
+        }
+        final RateLimit rateLimit = RATE_LIMITS.get(getName());
+        if (rateLimit == null) {
+            return Optional.empty();
+        }
+        final Instant until = accessType == IndexerApiAccessType.NZB ? rateLimit.downloadsUntil() : rateLimit.until();
+        if (until == null || !until.isAfter(Instant.now())) {
+            return Optional.empty();
+        }
+        final IndexerConfig liveConfig = getLiveConfig();
+        final boolean reenabledByUser = switch (liveConfig.getState()) {
+            case ENABLED -> true;
+            case DISABLED_SYSTEM_TEMPORARY -> liveConfig.getDisabledUntil() == null || liveConfig.getDisabledUntil() < until.toEpochMilli();
+            case DISABLED_SYSTEM, DISABLED_USER -> false;
+        };
+        return reenabledByUser ? Optional.empty() : Optional.of(until);
+    }
+
+    /**
+     * The config of this instance is outdated if the config was changed while a search is running or results are cached.
+     */
+    private IndexerConfig getLiveConfig() {
+        return configProvider.getBaseConfig().getIndexers().stream()
+            .filter(x -> getName().equals(x.getName()))
+            .findFirst()
+            .orElse(config);
+    }
+
+    private static Instant latest(Instant a, Instant b) {
+        if (a == null || b == null) {
+            return a == null ? b : a;
+        }
+        return a.isAfter(b) ? a : b;
+    }
+
+    /**
+     * @param until          No searches and other API calls until then
+     * @param downloadsUntil No downloads until then. Null if downloads aren't limited
+     */
+    record RateLimit(Instant until, Instant downloadsUntil) {
     }
 
     private void saveApiAccess(IndexerApiAccessType accessType, Long responseTime, IndexerAccessResult accessResult, boolean successful) {
@@ -444,6 +591,18 @@ public abstract class Indexer<T> {
         boolean disablePermanently = false;
         IndexerAccessResult apiAccessResult;
         String message = e.getMessage();
+        if (e instanceof IndexerRateLimitedException) {
+            //The indexer was not called, so there's nothing to save
+            debug(message);
+            return;
+        }
+        final WebAccessException rateLimitCause = getRateLimitCause(e);
+        if (rateLimitCause != null) {
+            warn(message);
+            handleRateLimit(rateLimitCause.getRetryAfter(), message, accessType);
+            saveApiAccess(accessType, null, IndexerAccessResult.CONNECTION_ERROR, false);
+            return;
+        }
         if (e instanceof IndexerAuthException) {
             error("Indexer refused authentication");
             disablePermanently = true;
@@ -452,12 +611,8 @@ public abstract class Indexer<T> {
             error(message, e);
             apiAccessResult = IndexerAccessResult.API_ERROR;
         } else if (e instanceof IndexerUnreachableException) {
-            if (e.getCause() instanceof WebAccessException webAccessException && webAccessException.getCode() == 429) {
-                warn(e.getMessage());
-            } else {
-                message = e.getCause() != null ? e.getCause().getMessage() : e.getMessage();
-                error(message, e);
-            }
+            message = e.getCause() != null ? e.getCause().getMessage() : e.getMessage();
+            error(message, e);
             apiAccessResult = IndexerAccessResult.CONNECTION_ERROR;
         } else {
             //Anything else is probably a coding error, don't disable indexer
@@ -466,6 +621,13 @@ public abstract class Indexer<T> {
             return;
         }
         handleFailure(e.getMessage(), disablePermanently, accessType, null, apiAccessResult);
+    }
+
+    /**
+     * @return The cause if the indexer returned "too many requests", otherwise null
+     */
+    protected static WebAccessException getRateLimitCause(IndexerAccessException e) {
+        return e.getCause() instanceof WebAccessException webAccessException && webAccessException.getCode() == 429 ? webAccessException : null;
     }
 
 
@@ -488,8 +650,21 @@ public abstract class Indexer<T> {
      * @return The web response
      */
     protected <T> T getAndStoreResultToDatabase(URI uri, Class<T> responseType, IndexerApiAccessType apiAccessType) throws IndexerAccessException {
+        final Optional<Instant> rateLimitedUntil = getRateLimitedUntil(apiAccessType);
+        if (rateLimitedUntil.isPresent()) {
+            throw new IndexerRateLimitedException("Not calling " + getName() + " because it's rate limited until " + rateLimitedUntil.get());
+        }
         Stopwatch stopwatch = Stopwatch.createStarted();
-        T result = callInderWebAccess(uri, responseType);
+        T result;
+        try {
+            result = callInderWebAccess(uri, responseType);
+        } catch (IndexerAccessException e) {
+            if (apiAccessType != IndexerApiAccessType.SEARCH && getRateLimitCause(e) != null) {
+                //Failed searches are handled by search(), for the other calls nobody else would do it
+                handleIndexerAccessException(e, apiAccessType);
+            }
+            throw e;
+        }
 
         long responseTime = stopwatch.elapsed(TimeUnit.MILLISECONDS);
         debug(LoggingMarkers.PERFORMANCE, "Call to {} took {}ms", uri, responseTime);

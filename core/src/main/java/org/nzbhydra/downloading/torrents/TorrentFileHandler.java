@@ -13,6 +13,7 @@ import org.nzbhydra.downloading.DownloadResult;
 import org.nzbhydra.downloading.FileHandler;
 import org.nzbhydra.downloading.InvalidSearchResultIdException;
 import org.nzbhydra.downloading.MagnetLinkRedirectException;
+import org.nzbhydra.downloading.RateLimitWaitBudget;
 import org.nzbhydra.downloading.SaveOrSendResultsResponse;
 import org.nzbhydra.searching.db.SearchResultEntity;
 import org.nzbhydra.searching.db.SearchResultRepository;
@@ -66,6 +67,10 @@ public class TorrentFileHandler {
     }
 
     public DownloadResult getTorrentByGuid(String identifier, FileDownloadAccessType accessType, SearchSource accessSource) throws InvalidSearchResultIdException {
+        return getTorrentByResult(getResultByIdentifier(identifier, accessSource), accessType, accessSource);
+    }
+
+    private SearchResultEntity getResultByIdentifier(String identifier, SearchSource accessSource) throws InvalidSearchResultIdException {
         DownloadIdentifier downloadIdentifier = DownloadIdentifier.parse(identifier, accessSource == SearchSource.INTERNAL);
         Optional<SearchResultEntity> optionalResult = searchResultRepository.findByHash(downloadIdentifier.searchResultId());
         if (optionalResult.isEmpty()) {
@@ -73,6 +78,10 @@ public class TorrentFileHandler {
         }
         SearchResultEntity result = optionalResult.get();
         result.setDownloadSearchId(downloadIdentifier.searchId());
+        return result;
+    }
+
+    private DownloadResult getTorrentByResult(SearchResultEntity result, FileDownloadAccessType accessType, SearchSource accessSource) {
         if (result.getLink().startsWith("magnet") || accessType == FileDownloadAccessType.REDIRECT) {
             return fileHandler.handleRedirect(accessSource, result, null);
         }
@@ -87,6 +96,7 @@ public class TorrentFileHandler {
         List<Long> successfulIds = new ArrayList<>();
         List<Long> failedIds = new ArrayList<>();
         List<String> invalidIds = new ArrayList<>();
+        final RateLimitWaitBudget waitBudget = new RateLimitWaitBudget();
         for (String guid : guids) {
             DownloadResult result;
             boolean successful = false;
@@ -100,7 +110,13 @@ public class TorrentFileHandler {
             }
             long searchResultId = downloadIdentifier.searchResultId();
             try {
-                result = getTorrentByGuid(guid, FileDownloadAccessType.PROXY, SearchSource.INTERNAL);
+                final SearchResultEntity searchResult = getResultByIdentifier(guid, SearchSource.INTERNAL);
+                if (searchResult.getLink().startsWith("magnet")) {
+                    //The indexer is not called for these
+                    result = getTorrentByResult(searchResult, FileDownloadAccessType.PROXY, SearchSource.INTERNAL);
+                } else {
+                    result = fileHandler.downloadForBulk(searchResult, waitBudget, () -> getTorrentByResult(searchResult, FileDownloadAccessType.PROXY, SearchSource.INTERNAL));
+                }
             } catch (InvalidSearchResultIdException e) {
                 logger.error("Unable to find result with ID {}", guid);
                 failedIds.add(searchResultId);

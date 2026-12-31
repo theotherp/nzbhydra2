@@ -15,6 +15,7 @@ import org.nzbhydra.config.MainConfig;
 import org.nzbhydra.config.SearchSource;
 import org.nzbhydra.config.indexer.IndexerConfig;
 import org.nzbhydra.config.searching.SearchType;
+import org.nzbhydra.downloading.DownloadResult;
 import org.nzbhydra.downloading.FileHandler;
 import org.nzbhydra.downloading.InvalidSearchResultIdException;
 import org.nzbhydra.indexers.Indexer;
@@ -33,6 +34,8 @@ import org.nzbhydra.searching.Searcher;
 import org.nzbhydra.searching.searchrequests.SearchRequest;
 import org.nzbhydra.searching.searchrequests.SearchRequestFactory;
 import org.nzbhydra.springconfig.ControllerAdvices;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -44,6 +47,7 @@ import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.time.Duration;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -350,5 +354,21 @@ public class ExternalApiTest {
 
         assertThat(result.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_XML);
         assertThat((String) result.getBody()).doesNotContain("<img").contains("&lt;img");
+    }
+
+    @Test
+    void shouldReturnRateLimitOfIndexerWhenDownloading() throws Exception {
+        NewznabParameters parameters = new NewznabParameters();
+        parameters.setApikey("apikey");
+        parameters.setT(ActionAttribute.GET);
+        parameters.setId("123");
+        DownloadResult downloadResult = DownloadResult.createErrorResult("error", HttpStatus.TOO_MANY_REQUESTS, null);
+        downloadResult.setRetryAfter(Duration.ofSeconds(30));
+        when(nzbHandler.getFileByGuid("123", SearchSource.API)).thenReturn(downloadResult);
+
+        ResponseEntity<?> responseEntity = testee.api(parameters, null, null);
+
+        assertThat(responseEntity.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(responseEntity.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("30");
     }
 }

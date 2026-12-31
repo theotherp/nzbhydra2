@@ -47,6 +47,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
@@ -234,6 +235,11 @@ public class IndexerForSearchSelector {
             if (indexer.getConfig().getDisabledUntil() == null || Instant.ofEpochMilli(indexer.getConfig().getDisabledUntil()).isBefore(clock.instant())) {
                 return true;
             }
+            final Optional<Instant> rateLimitedUntil = indexer.getRateLimitedUntil(IndexerApiAccessType.SEARCH);
+            if (rateLimitedUntil.isPresent()) {
+                String message = String.format("Not using %s because it's rate limited until %s", indexer.getName(), rateLimitedUntil.get());
+                return handleIndexerNotSelected(indexer, message, "Rate limited by the indexer");
+            }
             String message = String.format("Not using %s because it's disabled until %s due to a previous error ", indexer.getName(), Instant.ofEpochMilli(indexer.getConfig().getDisabledUntil()));
             return handleIndexerNotSelected(indexer, message, "Disabled temporarily because of previous errors");
         }
@@ -270,7 +276,12 @@ public class IndexerForSearchSelector {
             return true;
         }
 
-        return indexer.getConfig().isEligibleForInternalSearch();
+        final IndexerConfig config = indexer.getConfig();
+        if (config.getState() == IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY && config.isShowOnSearch() && config.isConfigComplete() && indexer.getRateLimitedUntil(IndexerApiAccessType.SEARCH).isPresent()) {
+            //Likely was selectable when the search page was loaded. It's rejected with a message by checkIndexerStatus
+            return true;
+        }
+        return config.isEligibleForInternalSearch();
     }
 
     protected boolean checkIndexerHitLimit(Indexer<?> indexer) {

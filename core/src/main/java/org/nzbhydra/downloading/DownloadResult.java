@@ -17,6 +17,7 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -39,6 +40,16 @@ public class DownloadResult {
      * Headers of the indexer's response which are forwarded unchanged when the file is proxied (X-DNZB-*).
      */
     private Map<String, String> passthroughHeaders = Collections.emptyMap();
+
+    /**
+     * How long to wait before trying again if the indexer reported too many requests. Null if unknown.
+     */
+    private Duration retryAfter;
+
+    /**
+     * Sonarr and Radarr don't use Hydra at all for as long as we tell them, so don't let a single indexer block it for longer
+     */
+    private static final Duration MAX_RETRY_AFTER = Duration.ofHours(4);
 
     private static final Pattern URL_PARAM_PATTERN = Pattern.compile("dn=([^&$]+)");
 
@@ -74,19 +85,15 @@ public class DownloadResult {
     public ResponseEntity<Object> getAsResponseEntity() {
         ResponseEntity<Object> response;
         if (!statusCode.isSameCodeAs(HttpStatus.OK)) {
-            if (statusCode.isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS) || statusCode.isSameCodeAs(HttpStatus.INTERNAL_SERVER_ERROR)) {
-                //In case of an internal server error we just hope that it works later again...
-                HttpHeaders headers = new HttpHeaders();
-                //Retry after 4 hours by default. Ideally we would know this (see IndexerForSearchSelector), but that would require a DB access and so on. This hardcoded value should be good enough for most cases.
-                final String headerValue = String.valueOf(60 * 60 * 4);
+            HttpHeaders headers = new HttpHeaders();
+            if (statusCode.isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS) && retryAfter != null) {
+                final Duration limited = retryAfter.compareTo(MAX_RETRY_AFTER) > 0 ? MAX_RETRY_AFTER : retryAfter;
+                //Rounded up so that the client doesn't come back too early
+                final String headerValue = String.valueOf(Math.max(1, limited.plusMillis(999).toSeconds()));
                 headers.add(HttpHeaders.RETRY_AFTER, headerValue);
-                response = new ResponseEntity<>(error, headers, HttpStatus.TOO_MANY_REQUESTS);
-
                 logger.warn("Download not OK. Status: {}. Adding RetryAfter header with value {}", statusCode, headerValue);
-
-            } else {
-                response = new ResponseEntity<>(error, statusCode);
             }
+            response = new ResponseEntity<>(error, headers, statusCode);
         } else if (isRedirect()) {
             HttpHeaders headers = new HttpHeaders();
             //Jackett doesn't properly encode magnet URLs. Completely encoding it would destroy the magnet link

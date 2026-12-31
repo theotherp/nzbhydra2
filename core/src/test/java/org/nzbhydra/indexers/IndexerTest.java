@@ -26,12 +26,14 @@ import org.nzbhydra.indexers.exceptions.IndexerAccessException;
 import org.nzbhydra.indexers.exceptions.IndexerAuthException;
 import org.nzbhydra.indexers.exceptions.IndexerErrorCodeException;
 import org.nzbhydra.indexers.exceptions.IndexerParsingException;
+import org.nzbhydra.indexers.exceptions.IndexerRateLimitedException;
 import org.nzbhydra.indexers.exceptions.IndexerSearchAbortedException;
 import org.nzbhydra.indexers.exceptions.IndexerUnreachableException;
 import org.nzbhydra.mapping.newznab.xml.NewznabXmlError;
 import org.nzbhydra.mediainfo.InfoProvider;
 import org.nzbhydra.mediainfo.MediaInfo;
 import org.nzbhydra.mediainfo.TvInfo;
+import org.nzbhydra.notifications.IndexerDisabledNotificationEvent;
 import org.nzbhydra.searching.SearchResultAcceptor;
 import org.nzbhydra.searching.SearchResultAcceptor.AcceptorResult;
 import org.nzbhydra.searching.db.SearchResultEntity;
@@ -42,10 +44,12 @@ import org.nzbhydra.searching.searchrequests.SearchRequest;
 import org.nzbhydra.webaccess.WebAccessException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -53,6 +57,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -165,6 +170,7 @@ public class IndexerTest {
 
         when(indexerMock.getName()).thenReturn("indexerName");
 
+        Indexer.RATE_LIMITS.clear();
         testee.indexer = indexerEntityMock;
         testee.config = indexerConfig;
         indexerConfig.setName("testIndexer");
@@ -317,7 +323,135 @@ public class IndexerTest {
 
         verify(testee).warn("Error while communicating with indexer testIndexer. Server returned: Too Many Requests. Code: 429");
         verify(testee, never()).error(anyString(), any(Throwable.class));
-        verify(testee).handleFailure(exception.getMessage(), false, IndexerApiAccessType.SEARCH, null, IndexerAccessResult.CONNECTION_ERROR);
+        verify(testee).handleRateLimit(null, exception.getMessage(), IndexerApiAccessType.SEARCH);
+        verify(shortRepositoryMock).save(any());
+    }
+
+    private static IndexerUnreachableException rateLimitException(Duration retryAfter) {
+        return new IndexerUnreachableException("Too many requests", new WebAccessException("Too Many Requests", null, 429, retryAfter));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Optional<Instant> rateLimitedUntil(IndexerApiAccessType accessType) {
+        return testee.getRateLimitedUntil(accessType);
+    }
+
+    private long secondsUntilEnabled() {
+        return Math.round((indexerConfig.getDisabledUntil() - Instant.now().toEpochMilli()) / 1000D);
+    }
+
+    @Test
+    void shouldPauseForSpecifiedTimeWithoutCountingAsFailure() {
+        testee.handleIndexerAccessException(rateLimitException(Duration.ofSeconds(30)), IndexerApiAccessType.SEARCH);
+
+        assertThat(indexerConfig.getState()).isEqualTo(IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY);
+        assertThat(secondsUntilEnabled()).isBetween(28L, 30L);
+        assertThat(indexerConfig.getDisabledLevel()).isEqualTo(0);
+        assertThat(rateLimitedUntil(IndexerApiAccessType.SEARCH)).isPresent();
+        assertThat(rateLimitedUntil(IndexerApiAccessType.NZB)).isPresent();
+        verify(eventPublisherMock, never()).publishEvent(any(IndexerDisabledNotificationEvent.class));
+        verify(shortRepositoryMock).save(any());
+    }
+
+    @Test
+    void shouldCountSeveralRateLimitsWithoutSpecifiedTimeOnce() {
+        for (int i = 0; i < 5; i++) {
+            testee.handleIndexerAccessException(rateLimitException(null), IndexerApiAccessType.SEARCH);
+        }
+
+        assertThat(indexerConfig.getDisabledLevel()).isEqualTo(1);
+        assertThat(secondsUntilEnabled()).isBetween(298L, 300L);
+        verify(eventPublisherMock).publishEvent(any(IndexerDisabledNotificationEvent.class));
+        verify(shortRepositoryMock, times(5)).save(any());
+        assertThat(rateLimitedUntil(IndexerApiAccessType.SEARCH)).isPresent();
+        //Perhaps only the API hits were used up
+        assertThat(rateLimitedUntil(IndexerApiAccessType.NZB)).isEmpty();
+    }
+
+    @Test
+    void shouldNotShortenPauseAndNotBlockDownloadsForLongerThanAsked() {
+        testee.handleRateLimit(null, "reason", IndexerApiAccessType.SEARCH);
+        testee.handleRateLimit(Duration.ofSeconds(10), "reason", IndexerApiAccessType.NZB);
+
+        assertThat(secondsUntilEnabled()).isBetween(298L, 300L);
+        assertThat(rateLimitedUntil(IndexerApiAccessType.NZB))
+            .hasValueSatisfying(x -> assertThat(x).isBefore(Instant.now().plusSeconds(11)));
+    }
+
+    @Test
+    void shouldKeepPauseAfterParallelSuccessOrFailure() {
+        testee.handleRateLimit(Duration.ofSeconds(30), "reason", IndexerApiAccessType.SEARCH);
+        Long disabledUntil = indexerConfig.getDisabledUntil();
+
+        testee.handleSuccess(IndexerApiAccessType.SEARCH, 0L);
+        testee.handleFailure("timeout", false, IndexerApiAccessType.SEARCH, null, IndexerAccessResult.CONNECTION_ERROR);
+
+        assertThat(indexerConfig.getState()).isEqualTo(IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY);
+        assertThat(indexerConfig.getDisabledUntil()).isEqualTo(disabledUntil);
+        assertThat(indexerConfig.getDisabledLevel()).isEqualTo(0);
+        verify(shortRepositoryMock, times(2)).save(any());
+    }
+
+    @Test
+    void shouldNotChangeStateOfIndexerDisabledByUser() {
+        indexerConfig.setState(IndexerConfig.State.DISABLED_USER);
+
+        testee.handleRateLimit(Duration.ofSeconds(30), "reason", IndexerApiAccessType.NZB);
+
+        assertThat(indexerConfig.getState()).isEqualTo(IndexerConfig.State.DISABLED_USER);
+        assertThat(indexerConfig.getDisabledUntil()).isNull();
+        assertThat(rateLimitedUntil(IndexerApiAccessType.NZB)).isPresent();
+    }
+
+    @Test
+    void shouldRespectSpecifiedTimeEvenIfTemporarilyDisabledIsIgnored() {
+        baseConfig.getSearching().setIgnoreTemporarilyDisabled(true);
+
+        testee.handleIndexerAccessException(rateLimitException(null), IndexerApiAccessType.SEARCH);
+        assertThat(indexerConfig.getState()).isEqualTo(IndexerConfig.State.ENABLED);
+        assertThat(rateLimitedUntil(IndexerApiAccessType.SEARCH)).isEmpty();
+
+        testee.handleIndexerAccessException(rateLimitException(Duration.ofSeconds(30)), IndexerApiAccessType.SEARCH);
+        assertThat(rateLimitedUntil(IndexerApiAccessType.SEARCH)).isPresent();
+        verify(shortRepositoryMock, times(2)).save(any());
+    }
+
+    @Test
+    void shouldApplyRateLimitToReplacedConfig() {
+        IndexerConfig replaced = new IndexerConfig();
+        replaced.setName("testIndexer");
+        baseConfig.setIndexers(new ArrayList<>(List.of(replaced)));
+
+        testee.handleRateLimit(Duration.ofSeconds(30), "reason", IndexerApiAccessType.SEARCH);
+
+        assertThat(replaced.getState()).isEqualTo(IndexerConfig.State.DISABLED_SYSTEM_TEMPORARY);
+        assertThat(rateLimitedUntil(IndexerApiAccessType.SEARCH)).isPresent();
+
+        replaced.setState(IndexerConfig.State.ENABLED);
+        assertThat(rateLimitedUntil(IndexerApiAccessType.SEARCH)).as("Reenabled by the user").isEmpty();
+    }
+
+    @Test
+    void shouldNotCallRateLimitedIndexer() throws Exception {
+        testee.handleRateLimit(Duration.ofSeconds(30), "reason", IndexerApiAccessType.SEARCH);
+
+        IndexerAccessException exception = assertThrows(IndexerRateLimitedException.class,
+            () -> testee.getAndStoreResultToDatabase(URI.create("http://127.0.0.1"), String.class, IndexerApiAccessType.SEARCH));
+        testee.handleIndexerAccessException(exception, IndexerApiAccessType.SEARCH);
+
+        verify(indexerWebAccessMock, never()).get(any(), any(), any());
+        verify(shortRepositoryMock, never()).save(any());
+    }
+
+    @Test
+    void shouldPauseWhenOtherCallsThanSearchesAreRateLimited() throws Exception {
+        when(indexerWebAccessMock.get(any(), any(), any())).thenThrow(rateLimitException(Duration.ofSeconds(30)));
+
+        assertThrows(IndexerUnreachableException.class,
+            () -> testee.getAndStoreResultToDatabase(URI.create("http://127.0.0.1"), String.class, IndexerApiAccessType.NFO));
+
+        assertThat(rateLimitedUntil(IndexerApiAccessType.SEARCH)).isPresent();
+        verify(shortRepositoryMock).save(any());
     }
 
     @Test
@@ -672,5 +806,28 @@ public class IndexerTest {
         return indexer;
     }
 
+    @Test
+    void shouldRespectShorterRateLimitAfterUserReenabledIndexer() {
+        testee.handleRateLimit(Duration.ofHours(1), "reason", IndexerApiAccessType.NZB);
+        indexerConfig.setState(IndexerConfig.State.ENABLED);
+        indexerConfig.setDisabledUntil(null);
 
+        testee.handleRateLimit(Duration.ofSeconds(60), "reason", IndexerApiAccessType.NZB);
+
+        assertThat(rateLimitedUntil(IndexerApiAccessType.SEARCH)).hasValueSatisfying(x -> assertThat(x).isBefore(Instant.now().plusSeconds(61)));
+        assertThat(rateLimitedUntil(IndexerApiAccessType.NZB)).hasValueSatisfying(x -> assertThat(x).isBefore(Instant.now().plusSeconds(61)));
+    }
+
+    @Test
+    void shouldNotHoldLockWhilePublishingEvents() {
+        List<Boolean> lockHeld = new ArrayList<>();
+        doAnswer(invocation -> lockHeld.add(Thread.holdsLock(Indexer.RATE_LIMITS))).when(eventPublisherMock).publishEvent(any(Object.class));
+        doAnswer(invocation -> lockHeld.add(Thread.holdsLock(Indexer.RATE_LIMITS))).when(eventPublisherMock).publishEvent(any(ApplicationEvent.class));
+
+        testee.handleFailure("reason", false, IndexerApiAccessType.SEARCH, null, IndexerAccessResult.CONNECTION_ERROR);
+        testee.handleSuccess(IndexerApiAccessType.SEARCH, 0L);
+        testee.handleRateLimit(null, "reason", IndexerApiAccessType.SEARCH);
+
+        assertThat(lockHeld).containsExactly(false, false, false);
+    }
 }

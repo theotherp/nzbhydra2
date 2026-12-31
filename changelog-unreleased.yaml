@@ -10,3 +10,5 @@
 #
 # misc/build_and_release.py moves these entries into core/src/main/resources/changelog.yaml when
 # a release is built. Never add them to changelog.yaml by hand.
+-   type: "fix"
+    text: "When an indexer reports too many requests (HTTP 429) and says how long to wait, it is now paused for exactly that long, for searches and for downloads through NZBHydra. When sending multiple results to a downloader, short waits of up to 10 seconds are waited out and the download is retried. Sonarr, Radarr etc. are told the actual remaining time (at most 4 hours) instead of always 4 hours. See #1141"
